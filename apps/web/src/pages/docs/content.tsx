@@ -873,7 +873,7 @@ function Spending() {
         or metered spending where you are not present to run an agent yourself.
       </P>
 
-      <H2 id="agent-wallet">Paying external x402 services</H2>
+      <H2 id="x402">Paying external x402 services</H2>
       <P>
         To reach services outside CleverCon (the open x402 economy), your <B>session key</B> pays
         them, the same key you use for public Fast payments. Fund it with a small USDC buffer from
