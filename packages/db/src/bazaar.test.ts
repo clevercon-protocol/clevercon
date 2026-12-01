@@ -76,6 +76,26 @@ describe('mapBazaarResource', () => {
     expect(mapBazaarResource(resource({ resource: 'ftp://x' }), 'f')).toBeNull();
   });
 
+  it('reads the live `amount` field (not just the spec `maxAmountRequired`)', () => {
+    // Shape observed from a live facilitator (rail402): price in `amount`, scheme "upto".
+    const live = resource({
+      accepts: [
+        {
+          scheme: 'upto',
+          network: 'stellar:testnet',
+          asset: 'CBIELTK6...',
+          amount: '10000',
+          payTo: PAYEE,
+        },
+      ],
+    });
+    const m = mapBazaarResource(live, 'f');
+    expect(m).not.toBeNull();
+    expect(m!.x402.maxAmountRequired).toBe('10000');
+    expect(m!.pricePerCall).toBeCloseTo(0.001, 7);
+    expect(m!.x402.scheme).toBe('upto');
+  });
+
   it('honors a network filter but falls back to any Stellar entry', () => {
     const multi = resource({
       accepts: [

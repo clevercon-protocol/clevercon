@@ -18,12 +18,15 @@ const STELLAR_ADDR = /^G[A-Z2-7]{55}$/;
 // atomic amount is kept in `x402.maxAmountRequired` and is what the pay path uses.
 const DISPLAY_DECIMALS = 1e7;
 
-/** One x402 payment option a resource accepts (we keep the raw values for paying). */
+/** One x402 payment option a resource accepts (we keep the raw values for paying).
+ *  The price field is `maxAmountRequired` in the x402 spec, but live facilitators also
+ *  use `amount` (e.g. rail402), so we read either. */
 export interface BazaarAccept {
   scheme?: string;
   network?: string;
   asset?: string;
   maxAmountRequired?: string | number;
+  amount?: string | number;
   payTo?: string;
 }
 
@@ -91,7 +94,7 @@ export function mapBazaarResource(
   const payTo = typeof pick.payTo === 'string' ? pick.payTo.trim() : '';
   if (!STELLAR_ADDR.test(payTo)) return null;
 
-  const atomic = String(pick.maxAmountRequired ?? '');
+  const atomic = String(pick.maxAmountRequired ?? pick.amount ?? '');
   const amt = Number(atomic);
   if (!Number.isFinite(amt) || amt <= 0) return null;
   const pricePerCall = Math.round((amt / DISPLAY_DECIMALS) * DISPLAY_DECIMALS) / DISPLAY_DECIMALS;
@@ -123,12 +126,20 @@ export function mapBazaarResource(
   };
 }
 
-/** Pull the resource array out of whatever envelope the facilitator returns. */
+/** Pull the resource array out of whatever envelope the facilitator returns. Facilitators
+ *  differ (some return a bare array, some { items }, { resources }, or { data }); as a last
+ *  resort we take the first array-of-objects property that looks like resources. */
 function extractResources(body: unknown): BazaarResource[] {
   if (Array.isArray(body)) return body as BazaarResource[];
-  const b = body as { items?: unknown; resources?: unknown; data?: unknown };
-  for (const v of [b?.items, b?.resources, b?.data])
+  if (!body || typeof body !== 'object') return [];
+  const b = body as Record<string, unknown>;
+  for (const v of [b.items, b.resources, b.data])
     if (Array.isArray(v)) return v as BazaarResource[];
+  for (const v of Object.values(b)) {
+    if (Array.isArray(v) && v.some((x) => x && typeof x === 'object' && 'resource' in x)) {
+      return v as BazaarResource[];
+    }
+  }
   return [];
 }
 
