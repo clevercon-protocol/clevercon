@@ -236,6 +236,8 @@ export interface ServiceQuery {
   paymentModel?: string;
   /** Filter by interaction shape; 'All' (or omitted) means any. */
   interaction?: string;
+  /** Origin: 'native' CleverCon listings or 'x402' external bazaar ingests. */
+  source?: 'native' | 'x402';
   sort?: ServiceSort;
   limit?: number;
   offset?: number;
@@ -297,11 +299,14 @@ export async function getServices(params: ServiceQuery = {}): Promise<ServicePag
     tier,
     paymentModel,
     interaction,
+    source,
     sort = 'trust',
     limit = 12,
     offset = 0,
   } = params;
   if (isDemo()) {
+    // The backendless demo has no external x402 listings; its services are native.
+    if (source === 'x402') return { items: [], total: 0 };
     let list: Service[] = demoServices.map((d) => ({
       id: d.id,
       name: d.name,
@@ -334,6 +339,7 @@ export async function getServices(params: ServiceQuery = {}): Promise<ServicePag
   if (tier && tier !== 'All') usp.set('tier', tier);
   if (paymentModel && paymentModel !== 'All') usp.set('paymentModel', paymentModel);
   if (interaction && interaction !== 'All') usp.set('interaction', interaction);
+  if (source) usp.set('source', source);
   usp.set('sort', sort);
   usp.set('limit', String(limit));
   usp.set('offset', String(offset));

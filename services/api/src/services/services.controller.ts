@@ -18,6 +18,9 @@ const listQuery = z.object({
   // Manifest-v2 discovery axes: how the service is paid / how it interacts.
   paymentModel: z.enum(['escrow', 'x402', 'mpp-session', 'subscription']).optional(),
   interaction: z.enum(['sync', 'async', 'human', 'metered']).optional(),
+  // Origin: native CleverCon listings vs external x402-bazaar ingests. The directory
+  // keeps them in separate sections so a large x402 catalog does not bury native ones.
+  source: z.enum(['native', 'x402']).optional(),
   // Price ceiling (USDC per call) for budget-bounded discovery.
   maxPrice: z.coerce.number().positive().optional(),
   sort: z.enum(['trust', 'recent', 'rating', 'price_asc', 'price_desc']).optional(),

@@ -22,6 +22,8 @@ export interface ListParams {
   interaction?: string;
   maxPrice?: number;
   sort?: ServiceSort;
+  /** 'native' = CleverCon-listed (source null); 'x402' = external Bazaar ingests. */
+  source?: 'native' | 'x402';
   limit?: number;
   offset?: number;
 }
@@ -248,6 +250,10 @@ export class ServicesService {
     if (params.category) where.category = params.category;
     if (params.tier) where.tier = params.tier;
     if (params.capability) where.capabilities = { has: params.capability };
+    // Origin: native listings (source null) vs external x402-bazaar ingests. Keeps the
+    // directory's two sections separate so a large x402 catalog never buries natives.
+    if (params.source === 'native') where.source = null;
+    else if (params.source === 'x402') where.source = 'x402-bazaar';
     if (params.maxPrice != null) where.pricePerCall = { lte: new Prisma.Decimal(params.maxPrice) };
     // Manifest-v2 axes. A null column means the default (sync/escrow), so filtering
     // by the default value must also match legacy rows that never set it. Composed

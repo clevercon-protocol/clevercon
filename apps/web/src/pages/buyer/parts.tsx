@@ -1165,6 +1165,9 @@ export function Marketplace() {
   const [tier, setTier] = useState<Tier | 'All'>('All');
   const [payment, setPayment] = useState<string>('All');
   const [interaction, setInteraction] = useState<string>('All');
+  // Native CleverCon listings vs the external x402 bazaar. Kept in separate tabs so a
+  // large x402 catalog never buries the native, settlement-trusted services.
+  const [source, setSource] = useState<'native' | 'x402'>('native');
   const [sort, setSort] = useState<ServiceSort>('recent');
   const [page, setPage] = useState(0);
 
@@ -1174,11 +1177,11 @@ export function Marketplace() {
     return () => clearTimeout(t);
   }, [q]);
 
-  // Any filter/sort/search change resets to the first page.
-  useEffect(() => setPage(0), [debouncedQ, cat, tier, payment, interaction, sort]);
+  // Any filter/sort/search/tab change resets to the first page.
+  useEffect(() => setPage(0), [debouncedQ, cat, tier, payment, interaction, source, sort]);
 
   const { data, isLoading, isFetching, error } = useQuery({
-    queryKey: ['services', { q: debouncedQ, cat, tier, payment, interaction, sort, page }],
+    queryKey: ['services', { q: debouncedQ, cat, tier, payment, interaction, source, sort, page }],
     queryFn: () =>
       getServices({
         q: debouncedQ,
@@ -1186,12 +1189,21 @@ export function Marketplace() {
         tier,
         paymentModel: payment,
         interaction,
+        source,
         sort,
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
       }),
     placeholderData: keepPreviousData,
   });
+
+  // A lightweight count for the x402 tab badge (one row, just the total).
+  const { data: x402Count } = useQuery({
+    queryKey: ['services-x402-count'],
+    queryFn: () => getServices({ source: 'x402', limit: 1 }),
+  });
+  const x402Total = x402Count?.total ?? 0;
+  const isX402 = source === 'x402';
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -1208,19 +1220,58 @@ export function Marketplace() {
         hint="Discover services your agent can pay, trust earned on-chain"
       />
       <div className="p-5 pt-4">
-        <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3">
-          <span className="mt-0.5 text-violet-300">
-            <Lock size={15} />
-          </span>
-          <p className="text-xs leading-relaxed text-slate-300">
-            Your agent discovers and pays these under a{' '}
-            <span className="font-medium text-white">
-              private, on-chain-enforced spending policy
-            </span>
-            . Ranking is <span className="font-medium text-white">settlement-gated</span>: trust is
-            earned by real settled jobs, so listing is open but the directory stays proven.
-          </p>
+        <div className="mb-4 inline-flex rounded-xl border border-line bg-white/[0.02] p-1">
+          <button
+            type="button"
+            onClick={() => setSource('native')}
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+              !isX402 ? 'bg-violet-500/15 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            CleverCon services
+          </button>
+          <button
+            type="button"
+            onClick={() => setSource('x402')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+              isX402 ? 'bg-cyan-500/15 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Globe size={13} /> x402 bazaar
+            {x402Total > 0 && (
+              <span className="rounded-full bg-white/10 px-1.5 text-[11px] text-slate-300">
+                {x402Total}
+              </span>
+            )}
+          </button>
         </div>
+        {isX402 ? (
+          <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-cyan-500/20 bg-cyan-500/[0.06] p-3">
+            <span className="mt-0.5 text-cyan-300">
+              <Globe size={15} />
+            </span>
+            <p className="text-xs leading-relaxed text-slate-300">
+              External pay-per-call services discovered from the open{' '}
+              <span className="font-medium text-white">x402 bazaar</span>. CleverCon does not vouch
+              for them; your agent pays from a small buffer and your{' '}
+              <span className="font-medium text-white">rule caps the exposure</span>.
+            </p>
+          </div>
+        ) : (
+          <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3">
+            <span className="mt-0.5 text-violet-300">
+              <Lock size={15} />
+            </span>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Your agent discovers and pays these under a{' '}
+              <span className="font-medium text-white">
+                private, on-chain-enforced spending policy
+              </span>
+              . Ranking is <span className="font-medium text-white">settlement-gated</span>: trust
+              is earned by real settled jobs, so listing is open but the directory stays proven.
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           <input
             value={q}
@@ -1238,41 +1289,47 @@ export function Marketplace() {
               <option key={c}>{c}</option>
             ))}
           </select>
-          <select
-            value={tier}
-            onChange={(e) => setTier(e.target.value as Tier | 'All')}
-            className={`w-auto ${inputCls}`}
-            aria-label="Filter by verification tier"
-          >
-            <option value="All">Any verification</option>
-            <option value="T1">Verifiable (trustless)</option>
-            <option value="T2">Attestable</option>
-            <option value="T3">Human</option>
-          </select>
-          <select
-            value={payment}
-            onChange={(e) => setPayment(e.target.value)}
-            className={`w-auto ${inputCls}`}
-            aria-label="Filter by payment model"
-          >
-            <option value="All">Any payment</option>
-            <option value="escrow">Escrow (pay on delivery)</option>
-            <option value="x402">Pay-per-call (x402)</option>
-            <option value="mpp-session">Streaming (MPP)</option>
-            <option value="subscription">Subscription</option>
-          </select>
-          <select
-            value={interaction}
-            onChange={(e) => setInteraction(e.target.value)}
-            className={`w-auto ${inputCls}`}
-            aria-label="Filter by interaction"
-          >
-            <option value="All">Any interaction</option>
-            <option value="sync">Instant</option>
-            <option value="async">Long-running</option>
-            <option value="human">Human</option>
-            <option value="metered">Metered</option>
-          </select>
+          {/* Verification / payment / interaction are uniform across the x402 bazaar
+              (all metered, pay-per-call), so those filters only apply to native listings. */}
+          {!isX402 && (
+            <>
+              <select
+                value={tier}
+                onChange={(e) => setTier(e.target.value as Tier | 'All')}
+                className={`w-auto ${inputCls}`}
+                aria-label="Filter by verification tier"
+              >
+                <option value="All">Any verification</option>
+                <option value="T1">Verifiable (trustless)</option>
+                <option value="T2">Attestable</option>
+                <option value="T3">Human</option>
+              </select>
+              <select
+                value={payment}
+                onChange={(e) => setPayment(e.target.value)}
+                className={`w-auto ${inputCls}`}
+                aria-label="Filter by payment model"
+              >
+                <option value="All">Any payment</option>
+                <option value="escrow">Escrow (pay on delivery)</option>
+                <option value="x402">Pay-per-call (x402)</option>
+                <option value="mpp-session">Streaming (MPP)</option>
+                <option value="subscription">Subscription</option>
+              </select>
+              <select
+                value={interaction}
+                onChange={(e) => setInteraction(e.target.value)}
+                className={`w-auto ${inputCls}`}
+                aria-label="Filter by interaction"
+              >
+                <option value="All">Any interaction</option>
+                <option value="sync">Instant</option>
+                <option value="async">Long-running</option>
+                <option value="human">Human</option>
+                <option value="metered">Metered</option>
+              </select>
+            </>
+          )}
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as ServiceSort)}
@@ -1296,93 +1353,126 @@ export function Marketplace() {
             <ErrorState>Could not load services.</ErrorState>
           </div>
         )}
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {items.map((s) => (
-            <Link
-              key={s.id}
-              to={`/app/marketplace/${s.id}`}
-              className="rounded-xl border border-white/[0.04] bg-white/[0.03] p-4 transition-colors hover:border-white/10 hover:bg-white/[0.06]"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="flex items-center gap-1.5 font-medium">
-                  {s.name}
-                  {s.verified && (
-                    <span title="Verified by CleverCon" className="text-sky-300">
-                      <BadgeCheck size={14} />
-                    </span>
-                  )}
-                </span>
-                {s.reviewCount && s.reviewCount > 0 ? (
-                  <Badge className="shrink-0 border-amber-500/25 bg-amber-500/10 text-amber-300">
-                    <Star size={11} fill="currentColor" /> {(s.avgRating ?? 0).toFixed(1)} ·{' '}
-                    {s.reviewCount}
-                  </Badge>
-                ) : null}
-              </div>
-              <p className="mt-1 line-clamp-2 text-sm text-slate-400">{s.description}</p>
-              {s.owner && (
-                <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
-                  by <span className="text-slate-300">{s.owner.name}</span>
-                  {s.owner.verified && (
-                    <BadgeCheck size={12} className="text-sky-300" aria-label="Verified owner" />
-                  )}
+        {isX402 ? (
+          <div className="mt-4 divide-y divide-line overflow-hidden rounded-xl border border-white/[0.04]">
+            {items.map((s) => (
+              <Link
+                key={s.id}
+                to={`/app/marketplace/${s.id}`}
+                className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-white/[0.04]"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-medium text-slate-200">{s.name}</span>
+                    <Badge className="shrink-0 border-cyan-500/25 bg-cyan-500/10 text-cyan-300">
+                      <Globe size={10} /> x402
+                    </Badge>
+                  </div>
+                  <div className="truncate text-xs text-slate-500">{s.description}</div>
                 </div>
-              )}
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <TrustBadge trust={s.trust} settlements={s.settlements} />
-                {s.external && (
-                  <Badge className="border-cyan-500/25 bg-cyan-500/10 text-cyan-300">
-                    <Globe size={11} /> External x402
-                  </Badge>
+                <div className="shrink-0 text-right">
+                  <div className="cc-num text-sm text-slate-300">{priceSummary(s)}</div>
+                  <div className="text-[11px] text-slate-600">{s.category ?? 'x402'}</div>
+                </div>
+              </Link>
+            ))}
+            {!isLoading && !error && items.length === 0 && (
+              <p className="px-4 py-6 text-sm text-slate-500">
+                No x402 services yet. An operator can sync the bazaar from the admin console.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {items.map((s) => (
+              <Link
+                key={s.id}
+                to={`/app/marketplace/${s.id}`}
+                className="rounded-xl border border-white/[0.04] bg-white/[0.03] p-4 transition-colors hover:border-white/10 hover:bg-white/[0.06]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    {s.name}
+                    {s.verified && (
+                      <span title="Verified by CleverCon" className="text-sky-300">
+                        <BadgeCheck size={14} />
+                      </span>
+                    )}
+                  </span>
+                  {s.reviewCount && s.reviewCount > 0 ? (
+                    <Badge className="shrink-0 border-amber-500/25 bg-amber-500/10 text-amber-300">
+                      <Star size={11} fill="currentColor" /> {(s.avgRating ?? 0).toFixed(1)} ·{' '}
+                      {s.reviewCount}
+                    </Badge>
+                  ) : null}
+                </div>
+                <p className="mt-1 line-clamp-2 text-sm text-slate-400">{s.description}</p>
+                {s.owner && (
+                  <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                    by <span className="text-slate-300">{s.owner.name}</span>
+                    {s.owner.verified && (
+                      <BadgeCheck size={12} className="text-sky-300" aria-label="Verified owner" />
+                    )}
+                  </div>
                 )}
-                <Badge
-                  className={
-                    s.tier === 'T1'
-                      ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
-                      : s.tier === 'T3'
-                        ? 'border-white/10 bg-white/[0.04] text-slate-300'
-                        : 'border-violet-500/25 bg-violet-500/10 text-violet-300'
-                  }
-                >
-                  <ShieldCheck size={11} /> {tierLabel(s.tier)}
-                </Badge>
-                {/* Payment badge ONLY for non-escrow (metered x402 / MPP / subscription).
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <TrustBadge trust={s.trust} settlements={s.settlements} />
+                  {s.external && (
+                    <Badge className="border-cyan-500/25 bg-cyan-500/10 text-cyan-300">
+                      <Globe size={11} /> External x402
+                    </Badge>
+                  )}
+                  <Badge
+                    className={
+                      s.tier === 'T1'
+                        ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                        : s.tier === 'T3'
+                          ? 'border-white/10 bg-white/[0.04] text-slate-300'
+                          : 'border-violet-500/25 bg-violet-500/10 text-violet-300'
+                    }
+                  >
+                    <ShieldCheck size={11} /> {tierLabel(s.tier)}
+                  </Badge>
+                  {/* Payment badge ONLY for non-escrow (metered x402 / MPP / subscription).
                     Escrow is the default and needs no tag, so an escrow service is no
                     longer mislabeled 'x402' off the legacy pricingModel field. */}
-                {paymentModelLabel(s.paymentModel) && (
-                  <Badge className="border-white/10 bg-white/[0.04] text-slate-300">
-                    <Zap size={11} /> {paymentModelLabel(s.paymentModel)}
-                  </Badge>
-                )}
-                {interactionLabel(s.interaction) && (
-                  <Badge className="border-sky-500/25 bg-sky-500/10 text-sky-300">
-                    {interactionLabel(s.interaction)}
-                  </Badge>
-                )}
-                {(s.functions?.length ?? 0) > 1 && (
-                  <Badge className="border-white/10 bg-white/[0.04] text-slate-300">
-                    <Boxes size={11} /> {s.functions!.length} functions
-                  </Badge>
-                )}
-                {(s.prerequisites?.length ?? 0) > 0 && (
-                  <Badge className="border-amber-500/25 bg-amber-500/10 text-amber-300">
-                    <KeyRound size={11} /> setup
-                  </Badge>
-                )}
-                {s.attachmentsIn?.required && (
-                  <Badge className="border-amber-500/25 bg-amber-500/10 text-amber-300">file</Badge>
-                )}
-              </div>
-              <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-xs text-slate-500">
-                <span>{s.category ?? 'Uncategorized'}</span>
-                <span className="cc-num text-slate-300">{priceSummary(s)}</span>
-              </div>
-            </Link>
-          ))}
-          {!isLoading && !error && items.length === 0 && (
-            <p className="text-sm text-slate-500">No services match.</p>
-          )}
-        </div>
+                  {paymentModelLabel(s.paymentModel) && (
+                    <Badge className="border-white/10 bg-white/[0.04] text-slate-300">
+                      <Zap size={11} /> {paymentModelLabel(s.paymentModel)}
+                    </Badge>
+                  )}
+                  {interactionLabel(s.interaction) && (
+                    <Badge className="border-sky-500/25 bg-sky-500/10 text-sky-300">
+                      {interactionLabel(s.interaction)}
+                    </Badge>
+                  )}
+                  {(s.functions?.length ?? 0) > 1 && (
+                    <Badge className="border-white/10 bg-white/[0.04] text-slate-300">
+                      <Boxes size={11} /> {s.functions!.length} functions
+                    </Badge>
+                  )}
+                  {(s.prerequisites?.length ?? 0) > 0 && (
+                    <Badge className="border-amber-500/25 bg-amber-500/10 text-amber-300">
+                      <KeyRound size={11} /> setup
+                    </Badge>
+                  )}
+                  {s.attachmentsIn?.required && (
+                    <Badge className="border-amber-500/25 bg-amber-500/10 text-amber-300">
+                      file
+                    </Badge>
+                  )}
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-xs text-slate-500">
+                  <span>{s.category ?? 'Uncategorized'}</span>
+                  <span className="cc-num text-slate-300">{priceSummary(s)}</span>
+                </div>
+              </Link>
+            ))}
+            {!isLoading && !error && items.length === 0 && (
+              <p className="text-sm text-slate-500">No services match.</p>
+            )}
+          </div>
+        )}
         {total > 0 && (
           <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
             <span>
