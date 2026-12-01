@@ -108,6 +108,8 @@ export interface Service {
   reviewCount?: number;
   /** Curated: a service we vouch for. */
   verified: boolean;
+  /** External x402 service ingested from a Bazaar facilitator (not a native provider). */
+  external?: boolean;
   /** How the service charges: x402 one-shot or MPP metered. */
   pricingModel: string;
   /** Verification tier (T1 trustless / T2 attestable / T3 human). */
@@ -144,6 +146,7 @@ interface ApiService {
   avgRating?: number;
   reviewCount?: number;
   verified?: boolean;
+  external?: boolean;
   tier?: Tier;
   verification?: Verification | null;
   interaction?: string | null;
@@ -257,6 +260,7 @@ function mapApiService(s: ApiService): Service {
     trust: s.trust ?? 'new',
     settlements: s.settlements ?? 0,
     verified: !!s.verified,
+    external: !!s.external,
     pricingModel: s.pricingModel,
     tier: s.tier ?? 'T2',
     verification: s.verification ?? null,
@@ -405,6 +409,7 @@ export async function getService(id: string): Promise<ServiceDetail> {
     trust: s.trust ?? 'new',
     settlements: s.settlements ?? 0,
     verified: !!s.verified,
+    external: !!s.external,
     tier: s.tier ?? 'T2',
     verification: s.verification ?? null,
     interaction: s.interaction ?? null,

@@ -143,6 +143,10 @@ function serialize(s: ServiceWithRep, verified: Set<string>, stat?: PayerStat) {
     functions: s.functions ?? null,
     // Who listed this and how to reach them (website, docs, support, socials).
     contactLinks: s.contactLinks ?? null,
+    // External origin: an x402 service ingested from a Bazaar facilitator (not a native
+    // CleverCon provider). The UI badges it and notes it is bounded by the buyer's rule.
+    external: s.source === 'x402-bazaar',
+    source: s.source ?? null,
     // System-managed endpoint health (auto-recovering). The directory already hides
     // unhealthy services; this lets a direct link show it is temporarily unavailable.
     healthy: s.healthy,

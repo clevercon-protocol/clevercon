@@ -106,6 +106,11 @@ export const envSchema = z.object({
   // Resend sender/domain. The app never blocks on email; sends are best-effort.
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM: z.string().default('CleverCon <notifications@clevercon.xyz>'),
+  // x402 Bazaar discovery (P?: include external x402 services). Optional: ingest is a
+  // no-op until a facilitator URL with /discovery/resources is set. BAZAAR_NETWORK filters
+  // the catalog to one Stellar network (so a testnet deploy does not list mainnet payees).
+  BAZAAR_FACILITATOR_URL: z.string().url().optional(),
+  BAZAAR_NETWORK: z.string().default('stellar:testnet'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

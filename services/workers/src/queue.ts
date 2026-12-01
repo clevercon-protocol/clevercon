@@ -32,6 +32,9 @@ export const HEALTH_QUEUE = 'service-health';
 // settlement, the safety net for a lost enqueue, a retry-exhausted job, or a hire
 // whose policy was never attached. One scheduler across all worker instances.
 export const RECONCILE_QUEUE = 'settlement-reconcile';
+// The bazaar-sync queue: a repeatable job ingests external x402 services from the
+// configured Bazaar facilitator into the directory. One scheduler across all instances.
+export const BAZAAR_QUEUE = 'bazaar-sync';
 
 export interface TaskExecutionJob {
   taskId: string;
@@ -197,6 +200,16 @@ export function reconcileQueue(): Queue<Record<string, never>> {
       connection: redisConnection(),
     });
   return reconcileQueueInstance;
+}
+
+let bazaarQueueInstance: Queue<Record<string, never>> | null = null;
+
+export function bazaarQueue(): Queue<Record<string, never>> {
+  if (!bazaarQueueInstance)
+    bazaarQueueInstance = new Queue<Record<string, never>>(BAZAAR_QUEUE, {
+      connection: redisConnection(),
+    });
+  return bazaarQueueInstance;
 }
 
 /**

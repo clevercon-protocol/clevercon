@@ -88,11 +88,24 @@ function placeholderFor(k: string): string {
   return `Enter ${humanizeField(k).toLowerCase()}`;
 }
 
-function MeteredHireBox({ paymentModel }: { paymentModel?: string | null }) {
+function MeteredHireBox({
+  paymentModel,
+  external,
+}: {
+  paymentModel?: string | null;
+  external?: boolean;
+}) {
   const label = paymentModelLabel(paymentModel) ?? 'Metered';
   return (
     <div className="rounded-2xl bg-white/[0.04] p-6">
       <h2 className="font-semibold text-slate-300">{label}</h2>
+      {external && (
+        <p className="mt-2 inline-flex items-start gap-1.5 rounded-lg border border-cyan-500/20 bg-cyan-500/[0.06] px-3 py-2 text-xs text-cyan-200">
+          <Globe size={13} className="mt-0.5 shrink-0" />
+          External x402 service from the open bazaar. CleverCon does not vouch for it; your agent
+          pays it from a small buffer, and your rule caps the exposure.
+        </p>
+      )}
       <p className="mt-2 text-sm leading-relaxed text-slate-400">
         This service bills per use, not as a one-off escrowed job. Your agent pays it directly from
         its own wallet, which you fund from your vault under your policy, so there is no budget to
@@ -751,6 +764,11 @@ export function ServiceDetail() {
                   <BadgeCheck size={15} /> Verified
                 </span>
               )}
+              {service.external && (
+                <span className="inline-flex items-center gap-1 text-sm text-cyan-300">
+                  <Globe size={14} /> External x402
+                </span>
+              )}
               {service.reviewCount && service.reviewCount > 0 ? (
                 <span className="inline-flex items-center gap-1.5 text-sm text-amber-300">
                   <Star size={14} fill="currentColor" /> {(service.avgRating ?? 0).toFixed(1)}
@@ -937,7 +955,7 @@ export function ServiceDetail() {
                 </p>
               </div>
             ) : isMetered(service) ? (
-              <MeteredHireBox paymentModel={service.paymentModel} />
+              <MeteredHireBox paymentModel={service.paymentModel} external={service.external} />
             ) : (
               <HireBox
                 key={chosenKey ?? 'default'}

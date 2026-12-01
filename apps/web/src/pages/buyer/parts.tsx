@@ -35,6 +35,7 @@ import {
   Lock,
   Droplets,
   Boxes,
+  Globe,
 } from 'lucide-react';
 import { isDemo } from '../../config';
 import { useSession } from '../../store/session';
@@ -1329,6 +1330,11 @@ export function Marketplace() {
               )}
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <TrustBadge trust={s.trust} settlements={s.settlements} />
+                {s.external && (
+                  <Badge className="border-cyan-500/25 bg-cyan-500/10 text-cyan-300">
+                    <Globe size={11} /> External x402
+                  </Badge>
+                )}
                 <Badge
                   className={
                     s.tier === 'T1'

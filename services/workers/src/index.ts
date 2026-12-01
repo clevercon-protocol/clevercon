@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { Worker } from 'bullmq';
 import { Emitter } from '@socket.io/redis-emitter';
 import { Redis } from 'ioredis';
-import { PrismaClient, recordNotification } from '@clevercon/db';
+import { PrismaClient, recordNotification, syncBazaar } from '@clevercon/db';
 import {
   TASK_QUEUE,
   PROOF_QUEUE,
@@ -16,6 +16,8 @@ import {
   healthQueue,
   RECONCILE_QUEUE,
   reconcileQueue,
+  BAZAAR_QUEUE,
+  bazaarQueue,
   redisConnection,
   redisUrl,
   type TaskExecutionJob,
@@ -364,6 +366,33 @@ function main(): void {
   });
   reconcileWorker.on('failed', (_job, err) =>
     logger.error({ err: err.message }, 'settlement reconcile failed'),
+  );
+
+  // x402 Bazaar ingest: one repeatable scheduler across worker instances pulls the
+  // configured facilitator's /discovery/resources and upserts external x402 services.
+  // A no-op until BAZAAR_FACILITATOR_URL is set, so it is safe to always schedule.
+  const BAZAAR_SYNC_MS = Math.max(300, Number(process.env.BAZAAR_SYNC_SECONDS ?? 3600)) * 1000;
+  const bazaarQ = bazaarQueue();
+  void bazaarQ
+    .upsertJobScheduler('bazaar-sync', { every: BAZAAR_SYNC_MS }, { name: 'sync' })
+    .catch((err) =>
+      logger.error({ err: (err as Error).message }, 'failed to schedule bazaar sync'),
+    );
+  const bazaarWorker = new Worker(
+    BAZAAR_QUEUE,
+    async () =>
+      syncBazaar(prisma, {
+        facilitator: process.env.BAZAAR_FACILITATOR_URL ?? '',
+        network: process.env.BAZAAR_NETWORK ?? 'stellar:testnet',
+      }),
+    { connection: redisConnection(), concurrency: 1 },
+  );
+  bazaarWorker.on('completed', (_job, result) => {
+    if (result && (result.upserted ?? 0) + (result.deactivated ?? 0) > 0)
+      logger.info({ result }, 'bazaar sync processed');
+  });
+  bazaarWorker.on('failed', (_job, err) =>
+    logger.error({ err: err.message }, 'bazaar sync failed'),
   );
 
   logger.info(

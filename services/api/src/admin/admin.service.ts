@@ -1,6 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, PaymentMethod, PaymentStatus, Role, ServiceStatus } from '@clevercon/db';
+import {
+  Prisma,
+  PaymentMethod,
+  PaymentStatus,
+  Role,
+  ServiceStatus,
+  syncBazaar,
+} from '@clevercon/db';
 import type { AppEnv } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VaultContractService } from '../vault/vault-contract.service.js';
@@ -11,6 +18,8 @@ import { proposeDisputeSplit, type ArbiterStep } from './arbiter.js';
 @Injectable()
 export class AdminService {
   private readonly usdcSac: string;
+  private readonly bazaarUrl: string;
+  private readonly bazaarNetwork: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -18,6 +27,17 @@ export class AdminService {
     @Optional() private readonly vault?: VaultContractService,
   ) {
     this.usdcSac = config.get('USDC_SAC', { infer: true }) ?? '';
+    this.bazaarUrl = config.get('BAZAAR_FACILITATOR_URL', { infer: true }) ?? '';
+    this.bazaarNetwork = config.get('BAZAAR_NETWORK', { infer: true }) ?? '';
+  }
+
+  /**
+   * Ingest external x402 services from the configured Bazaar facilitator into the
+   * directory (source="x402-bazaar"). Idempotent; a no-op when no facilitator is set.
+   * The worker runs this on a schedule too; this is the manual operator trigger.
+   */
+  async syncBazaar() {
+    return syncBazaar(this.prisma, { facilitator: this.bazaarUrl, network: this.bazaarNetwork });
   }
 
   /** Current protocol fee + claimable accrued fees (from the vault contract). */

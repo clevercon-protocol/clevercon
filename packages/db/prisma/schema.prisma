@@ -288,6 +288,11 @@ model Service {
   healthy         Boolean       @default(true)
   lastHealthyAt   DateTime?
   healthFailures  Int           @default(0) // consecutive failed checks
+  // Origin of the listing. null = a native CleverCon provider (owned, /health-pinged).
+  // "x402-bazaar" = ingested from an external x402 Bazaar facilitator (no owner, not
+  // health-pinged the same way); `x402` holds its payment requirement for the pay path.
+  source          String? // null | "x402-bazaar"
+  x402            Json? // { facilitator, resource, scheme, network, asset, maxAmountRequired, payTo }
   updatedAt       DateTime      @updatedAt
 
   provider   User?              @relation("ProviderServices", fields: [providerId], references: [id])

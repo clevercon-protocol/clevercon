@@ -125,6 +125,12 @@ export class AdminController {
     return this.admin.resolveDispute(id, parseBody(resolveSchema, body));
   }
 
+  /** Ingest external x402 services from the configured Bazaar facilitator. */
+  @Post('bazaar/sync')
+  syncBazaar() {
+    return this.admin.syncBazaar();
+  }
+
   /** Current protocol fee + accrued fees. */
   @Get('fees')
   fees() {

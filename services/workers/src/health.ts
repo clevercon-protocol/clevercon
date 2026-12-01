@@ -57,7 +57,10 @@ export async function sweepHealth(
   const concurrency = Math.max(1, deps.concurrency ?? SWEEP_CONCURRENCY);
 
   const services = await prisma.service.findMany({
-    where: { status: { in: [ServiceStatus.ACTIVE, ServiceStatus.NEW] } },
+    // Only probe native listings. External (x402-bazaar) endpoints have no /health and
+    // answer 402 by design, so a health ping would wrongly mark them unhealthy and drop
+    // them from the directory. Their liveness is the facilitator's catalog, not a ping.
+    where: { status: { in: [ServiceStatus.ACTIVE, ServiceStatus.NEW] }, source: null },
     select: { id: true, endpoint: true, healthCheck: true, healthFailures: true },
   });
 
