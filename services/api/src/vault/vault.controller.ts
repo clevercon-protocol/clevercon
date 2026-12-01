@@ -19,7 +19,12 @@ import type { AuthUser } from '../auth/types.js';
 const amountSchema = z.object({ amountUsdc: z.number().positive() });
 const submitSchema = z.object({ signedXdr: z.string().min(1) });
 const pinSchema = z.object({ commitment: z.string().regex(/^[0-9a-fA-F]{64}$/) });
-const agentWalletSchema = z.object({ publicKey: z.string().min(1) });
+const x402PaySchema = z.object({
+  url: z.string().url(),
+  method: z.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']).optional(),
+  body: z.unknown().optional(),
+  headers: z.record(z.string()).optional(),
+});
 // A named cleartext PUBLIC rule: the full clause vocabulary the vault checks directly
 // on each session spend. Each field is independently optional (0 / empty = no
 // constraint on that axis). Identified by a 32-byte rule id.
@@ -268,17 +273,14 @@ export class VaultController {
     return this.vault.getCommitmentAccumulator(commitment);
   }
 
-  /** The caller's registered agent key (public key only), for agent-key mode. */
-  @Get('agent-wallet')
-  getAgentWallet(@CurrentUser() user: AuthUser) {
-    return this.vault.getAgentWallet(user.userId);
-  }
-
-  /** Register the caller's own agent key. Only the public key is stored. */
-  @Post('agent-wallet')
-  setAgentWallet(@CurrentUser() user: AuthUser, @Body() body: unknown) {
-    const { publicKey } = parseBody(agentWalletSchema, body);
-    return this.vault.setAgentWallet(user.userId, publicKey);
+  /**
+   * Pay an external x402 service server-side with the caller's Managed Session key (the
+   * public-lane session key, which also pays x402 from its funded buffer). No separate
+   * agent wallet. The server signs; the vault-bounded top-up caps the exposure.
+   */
+  @Post('x402/pay')
+  payX402(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    return this.vault.payX402(user.userId, parseBody(x402PaySchema, body));
   }
 
   /**

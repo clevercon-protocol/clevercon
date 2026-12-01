@@ -873,11 +873,14 @@ function Spending() {
         or metered spending where you are not present to run an agent yourself.
       </P>
 
-      <H2 id="agent-wallet">Agent-key mode (external services)</H2>
+      <H2 id="agent-wallet">Paying external x402 services</H2>
       <P>
-        To reach services outside CleverCon, the vault tops up your agent's own wallet in small,
-        policy-bounded amounts, and the agent pays those services itself with that balance. The
-        vault bounds the allowance; the agent chooses the counterparty beyond the cap.
+        To reach services outside CleverCon (the open x402 economy), your <B>session key</B> pays
+        them, the same key you use for public Fast payments. Fund it with a small USDC buffer from
+        the vault under your rule, and the agent pays those services from that buffer. There is no
+        separate agent wallet. The vault top-up into the session key is bounded by your rule; the
+        agent chooses the counterparty within that buffer. Over MCP/SDK, <Code>pay_x402</Code> /{' '}
+        <Code>createPayingFetch</Code> sign with the session key.
       </P>
 
       <Callout kind="tip" title="Which lane?">
@@ -1028,8 +1031,8 @@ function Marketplace() {
       <P>The same economy extends to metered, pay-per-call services in two directions.</P>
       <UL>
         <LI>
-          <B>Consume</B> <Status kind="dev" />: the vault tops up an agent wallet under your rule,
-          and the agent pays external metered endpoints per call or per token with that balance.
+          <B>Consume</B> <Status kind="dev" />: the vault tops up your session key under your rule,
+          and the agent pays external metered endpoints per call or per token from that buffer.
         </LI>
         <LI>
           <B>Offer</B> <Status kind="soon" />: expose a CleverCon service over the metered rail so
@@ -1130,8 +1133,8 @@ function DeveloperQuickstart() {
       <CodeBlock code={`npm install @clevercon/agent-sdk`} lang="bash" />
       <CodeBlock code={SDK_PRIVATE} lang="ts" />
       <P>
-        Full surface (sessions, receipts, provider, agent-wallet) in{' '}
-        <A to="/docs/sdk">the SDK reference</A>.
+        Full surface (sessions, receipts, provider, x402) in <A to="/docs/sdk">the SDK reference</A>
+        .
       </P>
 
       <Cards
@@ -1494,8 +1497,8 @@ function Sdk() {
           <A to="/docs/providers">Be a provider</A>.
         </LI>
         <LI>
-          <Code>createAgentWallet</Code>: top up the agent's own wallet from the vault and pay
-          external metered services.
+          <Code>createPayingFetch</Code>: pay external x402 services with your session key (fund it
+          with a small buffer from the vault under your rule).
         </LI>
       </UL>
     </>

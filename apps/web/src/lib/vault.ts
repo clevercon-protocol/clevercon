@@ -364,15 +364,20 @@ export async function getAgentKey(
 }
 
 /**
- * The user's own agent key (for the agent-key payment mode: paying external
- * x402/MPP services). The platform stores only the public key; the user's agent
- * holds the secret, so it stays non-custodial.
+ * Pay an external x402 service server-side with the account's Managed Session key (the
+ * session key that also pays x402 from its funded buffer). Returns the service response.
  */
-export async function getAgentWallet(): Promise<{ publicKey: string | null }> {
-  if (isDemo()) return { publicKey: null };
-  return apiFetch<{ publicKey: string | null }>('/vault/agent-wallet');
-}
-
-export async function setAgentWallet(publicKey: string): Promise<{ publicKey: string }> {
-  return apiPost<{ publicKey: string }>('/vault/agent-wallet', { publicKey });
+export async function payX402Server(input: {
+  url: string;
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+}): Promise<{
+  status: number;
+  ok: boolean;
+  network: string;
+  body: string;
+  recordedUsdc: number | null;
+}> {
+  return apiPost('/vault/x402/pay', input);
 }

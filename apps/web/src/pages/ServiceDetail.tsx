@@ -121,11 +121,11 @@ function MeteredHireBox({
       )}
       {external && (
         <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-3">
-          <div className="text-xs font-medium text-slate-300">Pay with your agent key</div>
+          <div className="text-xs font-medium text-slate-300">Pay with your session key</div>
           <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-            Fund a small USDC buffer to your agent&apos;s own key from your vault under a rule, then
-            your agent pays per call. Over MCP, ask it to run{' '}
-            <code className="text-slate-300">pay_x402</code>:
+            Your session key (the one you use for Fast payments) pays x402 too. Fund it with a small
+            USDC buffer from your vault under a rule, then your agent pays per call. Over MCP, ask
+            it to run <code className="text-slate-300">pay_x402</code>:
           </p>
           <pre className="mt-1.5 overflow-x-auto rounded bg-black/40 px-2.5 py-2 font-mono text-[11px] text-slate-300">
             pay_x402 · url: {endpoint ?? x402?.resource ?? ''}
@@ -143,23 +143,23 @@ function MeteredHireBox({
         </div>
       )}
       <p className="mt-2 text-sm leading-relaxed text-slate-400">
-        This service bills per use, not as a one-off escrowed job. Your agent pays it directly from
-        its own wallet, which you fund from your vault under your policy, so there is no budget to
-        escrow here.
+        This service bills per use, not as a one-off escrowed job. Your agent pays it from your
+        session key&apos;s small buffer, which you fund from your vault under your policy, so there
+        is no budget to escrow here.
       </p>
       <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-violet-300">
-        <ShieldCheck size={12} /> Protected by your capped private allowance (the on-chain policy),
-        not by per-job escrow.
+        <ShieldCheck size={12} /> Bounded by your rule on the vault-to-session top-up, not by
+        per-job escrow.
       </p>
       <Link
         to="/app/vault"
         className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-sm font-medium hover:bg-violet-500"
       >
-        Set up your agent wallet
+        Set up a session key
       </Link>
       <p className="mt-2 text-xs text-slate-500">
-        Then point your agent at this service&apos;s endpoint; each call settles over{' '}
-        {paymentModel === 'mpp-session' ? 'an MPP session' : 'x402'} from the agent wallet.
+        Then your agent pays per call over{' '}
+        {paymentModel === 'mpp-session' ? 'an MPP session' : 'x402'} from the session key buffer.
       </p>
     </div>
   );

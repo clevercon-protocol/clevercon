@@ -63,7 +63,6 @@ export { createRegistryClient } from './registry.js';
 export { AgentConfigError } from './config.js';
 export { createProvider, MAX_OUTPUT_CHARS } from './provider.js';
 export { createSpender, CleverConError } from './spender.js';
-export { createAgentWallet } from './agent-wallet.js';
 export {
   registerSession,
   createSessionSpender,
@@ -92,7 +91,6 @@ export type {
   Spend,
   SavedLimit,
 } from './spender.js';
-export type { AgentWalletOptions, AgentWallet } from './agent-wallet.js';
 export type {
   Provider,
   ProviderOptions,

@@ -4,6 +4,7 @@ import { Prisma, PaymentMethod, PaymentStatus, StepStatus, TaskStatus } from '@c
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VaultContractService, type PublicRuleInput } from './vault-contract.service.js';
 import { DelegateService } from './delegate.service.js';
+import { createPayingFetch } from '@clevercon/agent-sdk';
 import { settlementAmount } from '../tasks/milestones.js';
 
 const ZERO = new Prisma.Decimal(0);
@@ -344,6 +345,72 @@ export class VaultService {
   }
 
   /**
+   * Pay an external x402 service server-side using the account's Managed Session key (the
+   * server-held delegate) - the SAME key the public lane spends with. The session key holds
+   * a small USDC buffer the owner funded from the vault under their rule; this signs the
+   * x402 payment from that buffer (the vault is a contract and cannot sign x402). There is
+   * no separate agent wallet. Records a best-effort Payment so the x402 spend shows in
+   * activity (the facilitator settled the real transfer; this is an observability mirror).
+   */
+  async payX402(
+    userId: string,
+    params: { url: string; method?: string; body?: unknown; headers?: Record<string, string> },
+  ) {
+    const kp = await this.delegates.keypairFor(userId);
+    if (!kp) {
+      throw new BadRequestException(
+        'No Managed Session. Enable one on the Vault tab (its key pays x402 server-side), or use a local session key on the agent.',
+      );
+    }
+    const network = process.env.NETWORK === 'mainnet' ? 'stellar:pubnet' : 'stellar:testnet';
+    const method = (params.method || 'GET').toUpperCase();
+    const headers: Record<string, string> = { ...(params.headers ?? {}) };
+    let body: string | undefined;
+    if (params.body !== undefined && method !== 'GET') {
+      body = typeof params.body === 'string' ? params.body : JSON.stringify(params.body);
+      if (!headers['content-type']) headers['content-type'] = 'application/json';
+    }
+
+    const pay = createPayingFetch({ secretKey: kp.secret(), network });
+    const res = await pay(params.url, {
+      method,
+      ...(Object.keys(headers).length ? { headers } : {}),
+      ...(body !== undefined ? { body } : {}),
+    });
+    const textBody = await res.text();
+    const snippet = textBody.length > 4000 ? `${textBody.slice(0, 4000)}…(truncated)` : textBody;
+
+    let recordedUsdc: number | null = null;
+    if (res.ok) {
+      try {
+        const svc = await this.prisma.service.findFirst({
+          where: { endpoint: params.url, source: 'x402-bazaar' },
+          select: { x402: true },
+        });
+        const x = (svc?.x402 ?? null) as { payTo?: string; maxAmountRequired?: string } | null;
+        if (x?.payTo) {
+          const amt = Math.round((Number(x.maxAmountRequired ?? '0') / 1e7) * 1e7) / 1e7;
+          await this.prisma.payment.create({
+            data: {
+              fromAddress: kp.publicKey(),
+              toAddress: x.payTo,
+              asset: this.contract.usdcAsset,
+              amount: new Prisma.Decimal(amt),
+              method: PaymentMethod.X402,
+              status: PaymentStatus.CONFIRMED,
+              idempotencyKey: `x402-${kp.publicKey()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            },
+          });
+          recordedUsdc = amt;
+        }
+      } catch {
+        // observability is best-effort; never fail the pay over a record error
+      }
+    }
+    return { status: res.status, ok: res.ok, network, body: snippet, recordedUsdc };
+  }
+
+  /**
    * Submit a KEYLESS, proof-authorized private release for the caller. The user's
    * address comes from their authenticated session (never the request body), so a
    * caller can only ever spend from their OWN vault; the proof + the user's pinned
@@ -465,34 +532,6 @@ export class VaultService {
     }
     const session = await this.contract.readSession(sessionPublicKey);
     return { sessionPublicKey, session };
-  }
-
-  /** Mark the caller's delegate as authorized (called after the register tx submits). */
-  /**
-   * The user's registered agent key (for the agent-key payment mode). Returns
-   * only the public key; the platform never holds the secret.
-   */
-  async getAgentWallet(userId: string): Promise<{ publicKey: string | null }> {
-    const w = await this.prisma.agentWallet.findUnique({ where: { userId } });
-    return { publicKey: w?.publicKey ?? null };
-  }
-
-  /**
-   * Register (or update) the user's OWN agent key. We store only the public
-   * key: the user's agent holds the secret and signs its own payments, so this
-   * stays non-custodial. The vault will top this address up in bounded amounts
-   * under the user's policy (agent-key mode, paying external x402/MPP services).
-   */
-  async setAgentWallet(userId: string, publicKey: string): Promise<{ publicKey: string }> {
-    if (!StrKey.isValidEd25519PublicKey(publicKey)) {
-      throw new BadRequestException('Invalid Stellar public key (expected a G... address)');
-    }
-    const w = await this.prisma.agentWallet.upsert({
-      where: { userId },
-      create: { userId, publicKey },
-      update: { publicKey },
-    });
-    return { publicKey: w.publicKey };
   }
 
   async confirmDelegateRegistered(userId: string) {

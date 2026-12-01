@@ -1,11 +1,5 @@
 import { isDemo } from '../../config';
-import {
-  WalletCard,
-  QuickstartCard,
-  VaultCard,
-  AgentWalletCard,
-  ManagedSessionCard,
-} from './parts';
+import { WalletCard, QuickstartCard, VaultCard, ManagedSessionCard } from './parts';
 import { AgentKeysCard } from './AgentKeysCard';
 import { SectionLabel } from '../../components/ui';
 
@@ -39,18 +33,14 @@ export function VaultPage() {
 
       {!isDemo() && (
         <div>
-          <SectionLabel>Self-custody agent keys (public lane, local mode)</SectionLabel>
+          <SectionLabel>Self-custody session keys (public lane, local mode)</SectionLabel>
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">
+            A session key both authorizes bounded public spends from the vault and, when you fund it
+            with a small USDC buffer, pays external x402 services directly from that buffer. One
+            key, not two. The vault top-up into it is bounded by your rule.
+          </p>
           <div className="mt-2">
             <AgentKeysCard />
-          </div>
-        </div>
-      )}
-
-      {!isDemo() && (
-        <div>
-          <SectionLabel>Your agent key (for metered x402 / MPP services)</SectionLabel>
-          <div className="mt-2 grid gap-6 lg:grid-cols-2">
-            <AgentWalletCard />
           </div>
         </div>
       )}
