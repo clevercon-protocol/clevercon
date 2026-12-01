@@ -179,13 +179,16 @@ const SYSTEM_PROMPT =
   'If the chosen service lists FUNCTIONS, you MUST pick the single best function for the ' +
   'instruction and return its key in functionKey, and extract serviceParams against THAT ' +
   'function’s input schema. Choose the function yourself; do not ask the user to pick. ' +
-  'PAY-PER-CALL (x402) services are metered external APIs you call and pay per request. When the ' +
-  'instruction needs information or an API result and a listed x402 service fits (match its ' +
-  'endpoint PATH, e.g. /weather for weather), set kind "x402" and put a keyword from that path ' +
-  '(e.g. "weather") in serviceQuery, then extract request parameters into serviceParams (e.g. ' +
-  '{"city":"Abuja"}). Do this even when the user says "hire", "pay", "find", or "what is" — the ' +
-  'x402 CALL is how you fulfil those for an API/info result. Use "hire" only for escrow ' +
-  'deliverables; never invent an x402 service that is not listed.';
+  'Services come in two kinds. NATIVE services (listed under "Services you can hire") are hired ' +
+  'with escrow: use kind "hire". EXTERNAL pay-per-call services (listed under "Pay-per-call ' +
+  '(x402)") are called and paid per request: use kind "x402". To choose, find the single service ' +
+  'that best fits the request from EITHER list, then set the kind to match THAT service. PREFER a ' +
+  'native service when one fits (for example a listed GitHub, data, or analysis tool), and use ' +
+  '"x402" only when the best fit is an external pay-per-call API (like weather or prices) with no ' +
+  'native equivalent. For x402, put a keyword from the service path (e.g. "weather") in ' +
+  'serviceQuery and extract request parameters into serviceParams (e.g. {"city":"Abuja"}). For a ' +
+  'hire, put the service name in serviceQuery. If a listed service fits, hire or call it; do not ' +
+  'return "none", and never invent a service that is not listed.';
 const TOOL_DESC = 'Return the structured spending plan for the user to review.';
 
 type Provider = 'anthropic' | 'openai' | 'none';
@@ -750,36 +753,36 @@ export class AgentService {
             select: { id: true, name: true, pricePerCall: true, endpoint: true, x402: true },
           })
         : null;
-      if (!svc || !svc.endpoint) {
-        return this.none(
-          source,
-          raw.rationale || 'I could not find a pay-per-call (x402) service that fits that.',
+      if (svc && svc.endpoint) {
+        const price = Number(svc.pricePerCall) || 0;
+        const method = (
+          typeof (svc.x402 as { method?: unknown } | null)?.method === 'string'
+            ? ((svc.x402 as { method?: string }).method as string)
+            : 'GET'
+        ).toUpperCase();
+        const input =
+          raw.serviceParams && Object.keys(raw.serviceParams).length
+            ? raw.serviceParams
+            : undefined;
+        return {
+          kind: 'x402',
+          lines: [],
+          service: { id: svc.id, name: svc.name, pricePerCall: price },
+          budget: price,
+          rationale:
+            raw.rationale || `Call ${svc.name} ($${price}/call), paid from your session buffer.`,
           warnings,
-        );
+          source,
+          x402: { url: svc.endpoint, method },
+          ...(input ? { input } : {}),
+        };
       }
-      const price = Number(svc.pricePerCall) || 0;
-      const method = (
-        typeof (svc.x402 as { method?: unknown } | null)?.method === 'string'
-          ? ((svc.x402 as { method?: string }).method as string)
-          : 'GET'
-      ).toUpperCase();
-      const input =
-        raw.serviceParams && Object.keys(raw.serviceParams).length ? raw.serviceParams : undefined;
-      return {
-        kind: 'x402',
-        lines: [],
-        service: { id: svc.id, name: svc.name, pricePerCall: price },
-        budget: price,
-        rationale:
-          raw.rationale || `Call ${svc.name} ($${price}/call), paid from your session buffer.`,
-        warnings,
-        source,
-        x402: { url: svc.endpoint, method },
-        ...(input ? { input } : {}),
-      };
+      // No external x402 service matched. Fall through to try a NATIVE escrow hire for the
+      // same query, so a native service the model mislabeled as x402 (e.g. the GitHub tool)
+      // still produces a proper hire instead of a dead rationale.
     }
 
-    if (raw.kind === 'hire' || allowed.length) {
+    if (raw.kind === 'hire' || raw.kind === 'x402' || allowed.length) {
       // The allow-list wins: one service forces it; several -> pick the one the model
       // chose (by name in serviceQuery), else the best word overlap, else the first.
       let svc: { id: string; name: string; pricePerCall: unknown; functions: unknown } | null =

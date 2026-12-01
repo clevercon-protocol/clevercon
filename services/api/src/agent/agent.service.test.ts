@@ -190,6 +190,45 @@ describe('AgentService x402 lane (validate)', () => {
     expect(plan.x402?.method).toBe('GET');
   });
 
+  it('falls through to a native hire when the model mislabels a native service as x402', async () => {
+    // The GitHub tool is a native escrow service; the model tagged the request "x402".
+    // No x402 service matches, so validate must fall through and hire the native service.
+    const github = {
+      id: 'gh1',
+      name: 'GitHub Tool',
+      pricePerCall: 0.2,
+      attachmentsIn: null,
+      functions: [],
+    };
+    const prisma = {
+      service: {
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async () => [github]),
+      },
+    } as unknown as Ctor[0];
+    const vault = { getForUser: vi.fn(async () => ({ available: 10 })) } as unknown as Ctor[1];
+    const policies = { list: vi.fn(async () => ({ items: [] })) } as unknown as Ctor[2];
+    const svc = new AgentService(prisma, vault, policies);
+    const plan = await (svc as unknown as { validate: Validate }).validate(
+      {
+        kind: 'x402',
+        lines: [],
+        serviceQuery: 'github',
+        functionKey: '',
+        budget: 0,
+        rationale: 'Call the GitHub Tool',
+        serviceParams: {},
+      },
+      'llm',
+      10,
+      false,
+      [],
+    );
+    expect(plan.kind).toBe('hire');
+    expect(plan.service?.id).toBe('gh1');
+    expect(plan.x402).toBeUndefined();
+  });
+
   it('returns none when no x402 service matches', async () => {
     const svc = makeWithX402(null);
     const plan = await (svc as unknown as { validate: Validate }).validate(
