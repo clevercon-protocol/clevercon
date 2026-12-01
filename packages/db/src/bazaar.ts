@@ -68,6 +68,19 @@ function hostOf(url: string): string {
   }
 }
 
+/** A human label for a resource that has no metadata name: "host/path" (e.g.
+ *  "demo.rail402.dev/weather"), so the capability is legible and sibling endpoints on
+ *  the same host do not all collapse to one indistinguishable name. */
+function labelOf(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/+$/, '');
+    return path && path !== '/' ? `${u.host}${path}` : u.host;
+  } catch {
+    return url;
+  }
+}
+
 /**
  * Map one Bazaar resource to a CleverCon service, or null if it is not a usable Stellar
  * x402 endpoint (no https resource, no Stellar `accepts` entry, no valid payTo, no price).
@@ -99,7 +112,7 @@ export function mapBazaarResource(
   if (!Number.isFinite(amt) || amt <= 0) return null;
   const pricePerCall = Math.round((amt / DISPLAY_DECIMALS) * DISPLAY_DECIMALS) / DISPLAY_DECIMALS;
 
-  const name = String(r.metadata?.name ?? r.name ?? hostOf(resource)).slice(0, 120);
+  const name = String(r.metadata?.name ?? r.name ?? labelOf(resource)).slice(0, 120);
   const description = String(
     r.metadata?.description ?? r.description ?? `External x402 service at ${hostOf(resource)}`,
   ).slice(0, 500);

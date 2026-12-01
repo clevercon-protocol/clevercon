@@ -59,6 +59,16 @@ function functionsBlurb(functions: unknown): string {
 
 const STELLAR_ADDR = /^G[A-Z2-7]{55}$/;
 
+/** The path of an endpoint URL (e.g. "/weather"), a capability hint for x402 services
+ *  whose bazaar name is just a host. Empty when the URL cannot be parsed. */
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname.replace(/\/+$/, '') || '/';
+  } catch {
+    return '';
+  }
+}
+
 /** Parse the first JSON array found in an LLM reply (tolerates prose/markdown fences). */
 function firstJsonArray(text: string): unknown[] {
   const start = text.indexOf('[');
@@ -500,7 +510,13 @@ export class AgentService {
       // for an info/API result. External rows are not health-swept, so no healthy gate.
       this.prisma.service.findMany({
         where: { status: 'ACTIVE', paymentModel: 'x402' },
-        select: { name: true, pricePerCall: true, description: true, inputSchema: true },
+        select: {
+          name: true,
+          pricePerCall: true,
+          description: true,
+          inputSchema: true,
+          endpoint: true,
+        },
         take: 8,
       }),
     ]);
@@ -524,21 +540,31 @@ export class AgentService {
     // Offer the x402 menu only in free chat. When the user pinned an allow-list of native
     // services, honour it and do not pull them toward a pay-per-call call instead.
     const x402Blurb = x402Services
-      .map(
-        (s) =>
-          `- ${s.name} ($${Number(s.pricePerCall)}/call)` +
-          (s.description ? `: ${String(s.description).slice(0, 160)}` : '') +
-          (s.inputSchema ? `\n  input schema: ${JSON.stringify(s.inputSchema)}` : ''),
-      )
+      .map((s) => {
+        const path = pathOf(s.endpoint ?? '');
+        // Many bazaar rows are named by host, so the endpoint PATH is the real capability
+        // signal (/weather, /translate, /forecast). Surface it and skip the generic
+        // "External x402 service at ..." placeholder description.
+        const desc =
+          s.description && !String(s.description).startsWith('External x402 service')
+            ? `: ${String(s.description).slice(0, 140)}`
+            : '';
+        return (
+          `- ${s.name}${path && path !== '/' ? ` (path ${path})` : ''} ($${Number(s.pricePerCall)}/call)${desc}` +
+          (s.inputSchema ? `\n  input schema: ${JSON.stringify(s.inputSchema)}` : '')
+        );
+      })
       .join('\n');
     if (!allowed.length && x402Blurb) {
       parts.push(
         'Pay-per-call (x402) services you can CALL for an info/API result (metered, paid per ' +
-          'request from the session buffer, NOT escrow-hired):\n' +
+          'request from the session buffer, NOT escrow-hired). The endpoint path signals what ' +
+          'each does (e.g. /weather, /translate, /forecast):\n' +
           x402Blurb +
           '\nFor an instruction that just needs information or an API result and matches one of ' +
-          'these, set kind="x402", put the service name in serviceQuery, and extract its request ' +
-          'parameters into serviceParams.',
+          'these, set kind="x402" and put a capability keyword from its path (e.g. "weather", ' +
+          '"translate", "forecast") in serviceQuery, then extract its request parameters into ' +
+          'serviceParams (e.g. {"city":"Abuja"}).',
       );
     }
     if (hasAttachment) {
@@ -639,10 +665,13 @@ export class AgentService {
             where: {
               status: 'ACTIVE',
               paymentModel: 'x402',
+              // Match the endpoint too: bazaar rows are named by host, so the capability
+              // ("weather") lives in the path, not the name/description.
               OR: terms.flatMap((w) => [
                 { name: { contains: w, mode: 'insensitive' as const } },
                 { description: { contains: w, mode: 'insensitive' as const } },
                 { category: { contains: w, mode: 'insensitive' as const } },
+                { endpoint: { contains: w, mode: 'insensitive' as const } },
               ]),
             },
             select: { id: true, name: true, pricePerCall: true, endpoint: true, x402: true },
