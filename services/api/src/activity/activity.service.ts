@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { TaskStatus } from '@clevercon/db';
+import { TaskStatus, PaymentMethod } from '@clevercon/db';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+/** Host of a URL/address for a compact label, falling back to the raw value. */
+function shortTo(addr: string): string {
+  return addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr;
+}
 
 export type ActivityKind =
   | 'task_created'
@@ -119,6 +124,46 @@ export class ActivityService {
         taskId: p.taskId ?? undefined,
         at: p.createdAt.toISOString(),
       });
+    }
+
+    // External x402 spends: actual USDC transfers from the account's session key (the
+    // server-held Managed Session key) to a service, NOT a vault release. These have no
+    // task, so they are fetched by the key's address and surfaced as their own line.
+    // Best-effort: a lookup hiccup must never break the rest of the feed.
+    try {
+      const delegate = await this.prisma.agentDelegate.findUnique({
+        where: { userId },
+        select: { publicKey: true },
+      });
+      if (delegate) {
+        const x402 = await this.prisma.payment.findMany({
+          where: { fromAddress: delegate.publicKey, method: PaymentMethod.X402 },
+          orderBy: { createdAt: 'desc' },
+          take: limit,
+          select: {
+            id: true,
+            amount: true,
+            asset: true,
+            status: true,
+            toAddress: true,
+            createdAt: true,
+          },
+        });
+        for (const p of x402) {
+          items.push({
+            id: `x402-${p.id}`,
+            kind: 'payment',
+            title: 'x402 payment',
+            detail: `to ${shortTo(p.toAddress)}`,
+            amount: Number(p.amount),
+            asset: p.asset,
+            status: p.status,
+            at: p.createdAt.toISOString(),
+          });
+        }
+      }
+    } catch {
+      // ignore
     }
 
     // Vault money movements (deposit/withdraw) + keyless private payments, from the

@@ -18,13 +18,14 @@ RUN apt-get update \
 COPY . .
 RUN npm ci
 
+# Build the agent SDK to dist FIRST: the API imports @clevercon/agent-sdk/x402
+# (createPayingFetch) and the reference provider imports @clevercon/agent-sdk/provider,
+# both of which resolve to dist at build-time type-check and at runtime. The SDK's
+# package exports point at dist for npm consumers.
+RUN npm run build -w @clevercon/agent-sdk
+
 # Compile the NestJS API to dist (api runs compiled; workers + indexer run via tsx).
 RUN npm run build -w @clevercon/api
-
-# Build the agent SDK to dist so the reference provider (which imports
-# @clevercon/agent-sdk/provider) resolves it at runtime; the SDK's package
-# exports point at dist for npm consumers.
-RUN npm run build -w @clevercon/agent-sdk
 
 ENV NODE_ENV=production
 

@@ -20,11 +20,29 @@ type PayRow = {
   createdAt: Date;
   task: { title: string } | null;
 };
+type X402Row = {
+  id: string;
+  amount: number;
+  asset: string;
+  status: string;
+  toAddress: string;
+  createdAt: Date;
+};
 
-function makeService(tasks: TaskRow[], payments: PayRow[]) {
+function makeService(
+  tasks: TaskRow[],
+  payments: PayRow[],
+  opts: { delegate?: { publicKey: string } | null; x402?: X402Row[] } = {},
+) {
   const prisma = {
     task: { findMany: async () => tasks },
-    payment: { findMany: async () => payments },
+    // The task-scoped query selects `task`; the x402 query filters on `method`. Branch
+    // on the where clause so the mock returns the right rows for each call.
+    payment: {
+      findMany: async (args: { where?: { method?: unknown } }) =>
+        args?.where?.method !== undefined ? (opts.x402 ?? []) : payments,
+    },
+    agentDelegate: { findUnique: async () => opts.delegate ?? null },
   };
   return new ActivityService(prisma as unknown as ConstructorParameters<typeof ActivityService>[0]);
 }
@@ -104,6 +122,31 @@ describe('ActivityService.forUser', () => {
     expect(items.map((i) => i.kind)).toEqual(['task_completed', 'payment', 'task_created']);
     const pay = items.find((i) => i.kind === 'payment');
     expect(pay).toMatchObject({ amount: 1.5, status: 'CONFIRMED', txHash: 'abc', detail: 'Job' });
+  });
+
+  it('surfaces x402 transfers from the session key as their own line', async () => {
+    const svc = makeService([], [], {
+      delegate: { publicKey: 'GSESSIONKEYADDRESSFORX402PAYER000000000000000000000000' },
+      x402: [
+        {
+          id: 'x1',
+          amount: 0.25,
+          asset: 'USDC',
+          status: 'CONFIRMED',
+          toAddress: 'GPROVIDERADDRESS000000000000000000000000000000000000000',
+          createdAt: t1,
+        },
+      ],
+    });
+    const items = await svc.forUser('u1');
+    const x = items.find((i) => i.id === 'x402-x1');
+    expect(x).toMatchObject({
+      kind: 'payment',
+      title: 'x402 payment',
+      amount: 0.25,
+      asset: 'USDC',
+    });
+    expect(x?.detail).toMatch(/^to GPROVI/);
   });
 
   it('respects the limit after merging', async () => {

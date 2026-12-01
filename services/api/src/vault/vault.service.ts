@@ -4,7 +4,7 @@ import { Prisma, PaymentMethod, PaymentStatus, StepStatus, TaskStatus } from '@c
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VaultContractService, type PublicRuleInput } from './vault-contract.service.js';
 import { DelegateService } from './delegate.service.js';
-import { createPayingFetch } from '@clevercon/agent-sdk';
+import { createPayingFetch } from '@clevercon/agent-sdk/x402';
 import { settlementAmount } from '../tasks/milestones.js';
 
 const ZERO = new Prisma.Decimal(0);

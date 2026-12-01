@@ -27,6 +27,10 @@
       "types": "./dist/config-tokens.d.ts",
       "default": "./dist/config-tokens.js"
     },
+    "./x402": {
+      "types": "./dist/payments/x402.d.ts",
+      "default": "./dist/payments/x402.js"
+    },
     "./receipts": {
       "types": "./dist/receipts.d.ts",
       "default": "./dist/receipts.js"
@@ -67,6 +71,9 @@
       ],
       "config-tokens": [
         "./dist/config-tokens.d.ts"
+      ],
+      "x402": [
+        "./dist/payments/x402.d.ts"
       ],
       "receipts": [
         "./dist/receipts.d.ts"
