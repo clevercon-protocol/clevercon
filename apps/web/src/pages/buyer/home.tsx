@@ -336,8 +336,10 @@ function AllowedServicesPicker({
     return () => clearTimeout(t);
   }, [q]);
   const { data } = useQuery({
+    // Native services only: this allow-list feeds the escrow hire flow, whereas x402
+    // bazaar services are metered (paid per call via the agent key), not escrow-hired.
     queryKey: ['svc-search', debounced],
-    queryFn: () => getServices({ q: debounced, limit: 8 }),
+    queryFn: () => getServices({ q: debounced, limit: 8, source: 'native' }),
     enabled: open,
     placeholderData: keepPreviousData,
   });
@@ -493,8 +495,10 @@ export function CommandChat() {
   const [allowedServices, setAllowedServices] = useState<{ id: string; name: string }[]>([]);
 
   const { data: servicePage } = useQuery({
-    queryKey: ['services', { picker: true }],
-    queryFn: () => getServices({ limit: 100 }),
+    // Native only: the chat hire flow plans/reconciles escrow hires; x402 bazaar
+    // services are metered (agent-key), discovered separately in the directory.
+    queryKey: ['services', { picker: true, source: 'native' }],
+    queryFn: () => getServices({ limit: 100, source: 'native' }),
   });
   const services = servicePage?.items ?? [];
   const { data: policies = [] } = useQuery({ queryKey: ['policies'], queryFn: getPolicies });
