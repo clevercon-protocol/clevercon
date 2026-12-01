@@ -54,9 +54,55 @@ describe('AgentService (fallback, no API key)', () => {
     expect(plan.lines).toHaveLength(0);
   });
 
-  it('returns none for a non-spending instruction', async () => {
+  it('returns none for a non-spending instruction when no x402 service fits', async () => {
     const svc = makeService(10);
     const plan = await svc.plan('u1', "what's the weather today?");
+    expect(plan.kind).toBe('none');
+  });
+
+  it('safety net: an info request maps to a listed x402 service even when the planner picks none', async () => {
+    const prisma = {
+      service: {
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async () => [
+          {
+            id: 'w1',
+            name: 'demo.rail402.dev/weather',
+            pricePerCall: 0.001,
+            endpoint: 'https://demo.rail402.dev/weather',
+            x402: {},
+          },
+        ]),
+      },
+    } as unknown as Ctor[0];
+    const vault = { getForUser: vi.fn(async () => ({ available: 10 })) } as unknown as Ctor[1];
+    const policies = { list: vi.fn(async () => ({ items: [] })) } as unknown as Ctor[2];
+    const svc = new AgentService(prisma, vault, policies);
+    const plan = await svc.plan('u1', "what's the weather in Abuja?");
+    expect(plan.kind).toBe('x402');
+    expect(plan.service?.id).toBe('w1');
+    expect(plan.x402).toEqual({ url: 'https://demo.rail402.dev/weather', method: 'GET' });
+  });
+
+  it('safety net does not fire on a generic path segment (no false positive)', async () => {
+    const prisma = {
+      service: {
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async () => [
+          {
+            id: 'a1',
+            name: 'host/api/v1',
+            pricePerCall: 0.01,
+            endpoint: 'https://host.example/api/v1',
+            x402: {},
+          },
+        ]),
+      },
+    } as unknown as Ctor[0];
+    const vault = { getForUser: vi.fn(async () => ({ available: 10 })) } as unknown as Ctor[1];
+    const policies = { list: vi.fn(async () => ({ items: [] })) } as unknown as Ctor[2];
+    const svc = new AgentService(prisma, vault, policies);
+    const plan = await svc.plan('u1', 'please use the api for me');
     expect(plan.kind).toBe('none');
   });
 

@@ -69,6 +69,23 @@ function pathOf(url: string): string {
   }
 }
 
+// Endpoint-path segments too generic to signal a capability, so the x402 safety net does
+// not match on them (a path like /api/v1/weather signals "weather", not "api").
+const GENERIC_PATH = new Set([
+  'api',
+  'v1',
+  'v2',
+  'mcp',
+  'lab',
+  'sell',
+  'users',
+  'app',
+  'service',
+  'x402',
+  'http',
+  'https',
+]);
+
 /** Parse the first JSON array found in an LLM reply (tolerates prose/markdown fences). */
 function firstJsonArray(text: string): unknown[] {
   const start = text.indexOf('[');
@@ -145,11 +162,15 @@ const PLAN_SCHEMA = {
 };
 
 const SYSTEM_PROMPT =
-  'You turn a user instruction into a spending plan for a non-custodial Stellar agent. ' +
-  'The agent can pay one address, disburse to many, or hire a listed service. ' +
+  'You turn a user instruction into an action plan for a non-custodial Stellar agent. ' +
+  'The agent has FOUR actions: (1) pay one address, (2) disburse to many, (3) hire a listed ' +
+  'service for a deliverable, (4) CALL a listed pay-per-call (x402) service for an information or ' +
+  'API result (weather, prices, translation, forecasts, search). Picking an API/info request is a ' +
+  'first-class action, not a non-action. ' +
   'Only propose what the user actually asked for; never invent Stellar addresses. ' +
   'If the user names a person without an address, leave payee empty and put the name in reason. ' +
-  'If the instruction is not a spend or is unclear, use kind "none" and explain in rationale. ' +
+  'Use kind "none" ONLY when the request matches NONE of the four actions (e.g. small talk, or an ' +
+  'info request with no matching service). Never use "none" when a listed x402 service fits. ' +
   'Amounts are USDC; use the available budget to stay realistic. ' +
   'You NEVER choose, read, or infer a spending rule: the human selects the rule the vault enforces, ' +
   'and private rules are not visible to you. Plan ONLY the actions (who/how much/which service). ' +
@@ -158,11 +179,13 @@ const SYSTEM_PROMPT =
   'If the chosen service lists FUNCTIONS, you MUST pick the single best function for the ' +
   'instruction and return its key in functionKey, and extract serviceParams against THAT ' +
   'function’s input schema. Choose the function yourself; do not ask the user to pick. ' +
-  'Some listed services are PAY-PER-CALL (x402): metered external APIs you call and pay per ' +
-  'request (weather, data, search, prices). For an instruction that just needs information or ' +
-  'an API result and matches such a service, use kind "x402", put its name in serviceQuery, and ' +
-  'extract request parameters into serviceParams. Use "hire" only for escrow deliverables, never ' +
-  'for x402, and never invent an x402 service that is not listed.';
+  'PAY-PER-CALL (x402) services are metered external APIs you call and pay per request. When the ' +
+  'instruction needs information or an API result and a listed x402 service fits (match its ' +
+  'endpoint PATH, e.g. /weather for weather), set kind "x402" and put a keyword from that path ' +
+  '(e.g. "weather") in serviceQuery, then extract request parameters into serviceParams (e.g. ' +
+  '{"city":"Abuja"}). Do this even when the user says "hire", "pay", "find", or "what is" — the ' +
+  'x402 CALL is how you fulfil those for an API/info result. Use "hire" only for escrow ' +
+  'deliverables; never invent an x402 service that is not listed.';
 const TOOL_DESC = 'Return the structured spending plan for the user to review.';
 
 type Provider = 'anthropic' | 'openai' | 'none';
@@ -269,7 +292,57 @@ export class AgentService {
       .getForUser(userId)
       .then((v) => v.available)
       .catch(() => 0);
-    return this.validate(raw.plan, raw.source, available, hasAttachment, allowed);
+    const plan = await this.validate(raw.plan, raw.source, available, hasAttachment, allowed);
+    // Safety net: if the planner picked no action but the instruction clearly maps to a listed
+    // x402 service (its endpoint-path keyword appears in the request), propose that call so an
+    // info/API request never dead-ends in a bare rationale. Only in free chat (no allow-list).
+    if (plan.kind === 'none' && !allowed.length) {
+      const net = await this.x402FromInstruction(text);
+      if (net) return { ...net, source: raw.source };
+    }
+    return plan;
+  }
+
+  /**
+   * Deterministic x402 match from the raw instruction, used only as a fallback when the
+   * planner returned no action. Matches a listed x402 service whose endpoint-path keyword
+   * (e.g. "weather" from /weather) appears as a word in the request, so "what's the weather"
+   * resolves to a payable call even if the model under-committed. Returns null when nothing
+   * clearly fits (no false positives on generic path segments).
+   */
+  private async x402FromInstruction(text: string): Promise<AgentPlan | null> {
+    const services = await this.prisma.service.findMany({
+      where: { status: 'ACTIVE', paymentModel: 'x402' },
+      select: { id: true, name: true, pricePerCall: true, endpoint: true, x402: true },
+      take: 50,
+    });
+    if (!services.length) return null;
+    const words = new Set(text.toLowerCase().match(/[a-z]{4,}/g) ?? []);
+    if (!words.size) return null;
+    for (const s of services) {
+      const path = pathOf(s.endpoint ?? '').toLowerCase();
+      const segs = path.split(/[^a-z]+/).filter((w) => w.length >= 4 && !GENERIC_PATH.has(w));
+      const hit = segs.find((seg) => words.has(seg));
+      if (hit && s.endpoint) {
+        const price = Number(s.pricePerCall) || 0;
+        const method = (
+          typeof (s.x402 as { method?: unknown } | null)?.method === 'string'
+            ? ((s.x402 as { method?: string }).method as string)
+            : 'GET'
+        ).toUpperCase();
+        return {
+          kind: 'x402',
+          lines: [],
+          service: { id: s.id, name: s.name, pricePerCall: price },
+          budget: price,
+          rationale: `Call ${s.name} ($${price}/call) for "${hit}", paid from your session buffer.`,
+          warnings: [],
+          source: 'fallback',
+          x402: { url: s.endpoint, method },
+        };
+      }
+    }
+    return null;
   }
 
   /**
