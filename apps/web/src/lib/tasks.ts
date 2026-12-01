@@ -221,7 +221,7 @@ export interface PaymentLineInput {
 }
 
 export interface AgentPlanResult {
-  kind: 'pay' | 'disburse' | 'hire' | 'none';
+  kind: 'pay' | 'disburse' | 'hire' | 'x402' | 'none';
   lines: PaymentLineInput[];
   service: { id: string; name: string; pricePerCall: number } | null;
   // For a multi-function service: the function the agent chose to hire.
@@ -233,6 +233,8 @@ export interface AgentPlanResult {
   source: 'llm' | 'fallback';
   // For a hire: structured params the planner extracted for the service.
   input?: Record<string, unknown>;
+  // For an x402 call: the payable endpoint + method (paid from the session buffer).
+  x402?: { url: string; method: string };
 }
 
 /**

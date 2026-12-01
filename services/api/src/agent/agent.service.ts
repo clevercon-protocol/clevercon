@@ -11,7 +11,7 @@ export interface PlanLine {
 }
 
 export interface AgentPlan {
-  kind: 'pay' | 'disburse' | 'hire' | 'none';
+  kind: 'pay' | 'disburse' | 'hire' | 'x402' | 'none';
   lines: PlanLine[];
   service: { id: string; name: string; pricePerCall: number } | null;
   // For a multi-function service: the chosen function to hire (its key) + a label.
@@ -24,6 +24,9 @@ export interface AgentPlan {
   // For a hire: structured input parameters extracted from the instruction (e.g.
   // { operation, width, format } for an image tool), matching the service's schema.
   input?: Record<string, unknown>;
+  // For an x402 call: the payable endpoint + method. The session key pays this
+  // per-call from its own buffer (not a vault release), so it is its own lane.
+  x402?: { url: string; method: string };
 }
 
 /** The unit price of a function (0 when free). */
@@ -73,9 +76,11 @@ const PLAN_SCHEMA = {
   properties: {
     kind: {
       type: 'string',
-      enum: ['pay', 'disburse', 'hire', 'none'],
+      enum: ['pay', 'disburse', 'hire', 'x402', 'none'],
       description:
-        'pay = one address; disburse = many addresses; hire = pay a service; none = not a spend / unclear',
+        'pay = one address; disburse = many addresses; hire = escrow-hire a listed service for a ' +
+        'deliverable; x402 = call+pay a listed pay-per-call (x402) service for an info/API result; ' +
+        'none = not a spend / unclear',
     },
     lines: {
       type: 'array',
@@ -142,7 +147,12 @@ const SYSTEM_PROMPT =
   'serviceParams, matching that service’s input schema (given with each service). ' +
   'If the chosen service lists FUNCTIONS, you MUST pick the single best function for the ' +
   'instruction and return its key in functionKey, and extract serviceParams against THAT ' +
-  'function’s input schema. Choose the function yourself; do not ask the user to pick.';
+  'function’s input schema. Choose the function yourself; do not ask the user to pick. ' +
+  'Some listed services are PAY-PER-CALL (x402): metered external APIs you call and pay per ' +
+  'request (weather, data, search, prices). For an instruction that just needs information or ' +
+  'an API result and matches such a service, use kind "x402", put its name in serviceQuery, and ' +
+  'extract request parameters into serviceParams. Use "hire" only for escrow deliverables, never ' +
+  'for x402, and never invent an x402 service that is not listed.';
 const TOOL_DESC = 'Return the structured spending plan for the user to review.';
 
 type Provider = 'anthropic' | 'openai' | 'none';
@@ -459,12 +469,12 @@ export class AgentService {
     // The planner is deliberately NOT told about the user's rules. It only needs
     // the available budget (for realism) and the hireable services. The human
     // selects the rule the vault enforces; private rules never reach the model.
-    const [vault, services] = await Promise.all([
+    const [vault, services, x402Services] = await Promise.all([
       this.vault.getForUser(userId).catch(() => ({ available: 0 })),
       this.prisma.service.findMany({
         // Only healthy, listable services (same gate as the public directory), and NOT
-        // metered: an x402/MPP/subscription service is paid per-call from the agent
-        // wallet, not hireable via escrow, so the agent must never pick one for a hire.
+        // metered: an x402/MPP/subscription service is paid per-call from the session
+        // key, not hireable via escrow, so the agent must never pick one for a hire.
         where: {
           status: 'ACTIVE',
           healthy: true,
@@ -486,6 +496,13 @@ export class AgentService {
         },
         take: 8,
       }),
+      // Pay-per-call x402 services, a SEPARATE menu the agent can CALL (not escrow-hire)
+      // for an info/API result. External rows are not health-swept, so no healthy gate.
+      this.prisma.service.findMany({
+        where: { status: 'ACTIVE', paymentModel: 'x402' },
+        select: { name: true, pricePerCall: true, description: true, inputSchema: true },
+        take: 8,
+      }),
     ]);
     const svc = services
       .map(
@@ -504,6 +521,26 @@ export class AgentService {
         'parameters from the instruction into serviceParams, matching THAT service’s input ' +
         'schema above (e.g. {"operation":"resize","width":400,"format":"jpeg"}).',
     ];
+    // Offer the x402 menu only in free chat. When the user pinned an allow-list of native
+    // services, honour it and do not pull them toward a pay-per-call call instead.
+    const x402Blurb = x402Services
+      .map(
+        (s) =>
+          `- ${s.name} ($${Number(s.pricePerCall)}/call)` +
+          (s.description ? `: ${String(s.description).slice(0, 160)}` : '') +
+          (s.inputSchema ? `\n  input schema: ${JSON.stringify(s.inputSchema)}` : ''),
+      )
+      .join('\n');
+    if (!allowed.length && x402Blurb) {
+      parts.push(
+        'Pay-per-call (x402) services you can CALL for an info/API result (metered, paid per ' +
+          'request from the session buffer, NOT escrow-hired):\n' +
+          x402Blurb +
+          '\nFor an instruction that just needs information or an API result and matches one of ' +
+          'these, set kind="x402", put the service name in serviceQuery, and extract its request ' +
+          'parameters into serviceParams.',
+      );
+    }
     if (hasAttachment) {
       parts.push(
         'The user attached a file. If the task needs it, prefer a service marked [accepts a file]; if none fits, still plan the best service and note the file may be unused.',
@@ -588,6 +625,55 @@ export class AgentService {
         rationale: raw.rationale || `Send $${total.toFixed(2)} across ${lines.length} payment(s).`,
         warnings,
         source,
+      };
+    }
+
+    // x402 lane: a pay-per-call to a metered external service, paid from the session
+    // buffer (NOT a vault release). Only in free chat; a native allow-list forces a hire.
+    if (raw.kind === 'x402' && !allowed.length) {
+      const q = (raw.serviceQuery ?? '').trim();
+      const words = q.split(/\s+/).filter((w) => w.length > 2);
+      const terms = words.length ? words : q ? [q] : [];
+      const svc = terms.length
+        ? await this.prisma.service.findFirst({
+            where: {
+              status: 'ACTIVE',
+              paymentModel: 'x402',
+              OR: terms.flatMap((w) => [
+                { name: { contains: w, mode: 'insensitive' as const } },
+                { description: { contains: w, mode: 'insensitive' as const } },
+                { category: { contains: w, mode: 'insensitive' as const } },
+              ]),
+            },
+            select: { id: true, name: true, pricePerCall: true, endpoint: true, x402: true },
+          })
+        : null;
+      if (!svc || !svc.endpoint) {
+        return this.none(
+          source,
+          raw.rationale || 'I could not find a pay-per-call (x402) service that fits that.',
+          warnings,
+        );
+      }
+      const price = Number(svc.pricePerCall) || 0;
+      const method = (
+        typeof (svc.x402 as { method?: unknown } | null)?.method === 'string'
+          ? ((svc.x402 as { method?: string }).method as string)
+          : 'GET'
+      ).toUpperCase();
+      const input =
+        raw.serviceParams && Object.keys(raw.serviceParams).length ? raw.serviceParams : undefined;
+      return {
+        kind: 'x402',
+        lines: [],
+        service: { id: svc.id, name: svc.name, pricePerCall: price },
+        budget: price,
+        rationale:
+          raw.rationale || `Call ${svc.name} ($${price}/call), paid from your session buffer.`,
+        warnings,
+        source,
+        x402: { url: svc.endpoint, method },
+        ...(input ? { input } : {}),
       };
     }
 
@@ -786,7 +872,7 @@ function fallbackParse(instruction: string): { plan: RawPlan; source: AgentPlan[
 function normalizeRaw(input: unknown): RawPlan {
   const o = (input ?? {}) as Record<string, unknown>;
   const lines = Array.isArray(o.lines) ? (o.lines as PlanLine[]) : [];
-  const kind = ['pay', 'disburse', 'hire', 'none'].includes(String(o.kind))
+  const kind = ['pay', 'disburse', 'hire', 'x402', 'none'].includes(String(o.kind))
     ? (o.kind as RawPlan['kind'])
     : 'none';
   return {

@@ -66,3 +66,94 @@ describe('AgentService (fallback, no API key)', () => {
     expect(plan.kind).toBe('none');
   });
 });
+
+describe('AgentService x402 lane (validate)', () => {
+  // validate() is the trusted re-check of a model proposal; the x402 kind only comes from
+  // the LLM path, so drive validate directly with a mocked x402 service row.
+  type Validate = (
+    raw: unknown,
+    source: string,
+    available: number,
+    hasAttachment: boolean,
+    allowed: unknown[],
+  ) => Promise<{
+    kind: string;
+    service: { id: string; name: string; pricePerCall: number } | null;
+    budget: number;
+    x402?: { url: string; method: string };
+    input?: Record<string, unknown>;
+  }>;
+
+  function makeWithX402(row: unknown) {
+    const prisma = {
+      service: { findFirst: vi.fn(async () => row), findMany: vi.fn(async () => []) },
+    } as unknown as Ctor[0];
+    const vault = { getForUser: vi.fn(async () => ({ available: 10 })) } as unknown as Ctor[1];
+    const policies = { list: vi.fn(async () => ({ items: [] })) } as unknown as Ctor[2];
+    return new AgentService(prisma, vault, policies);
+  }
+
+  const rawX402 = (serviceParams: Record<string, unknown> = {}) => ({
+    kind: 'x402',
+    lines: [],
+    serviceQuery: 'weather',
+    functionKey: '',
+    budget: 0,
+    rationale: '',
+    serviceParams,
+  });
+
+  it('resolves a pay-per-call service into an x402 plan with endpoint + method + params', async () => {
+    const endpoint = 'https://weather.example/v1/current';
+    const svc = makeWithX402({
+      id: 'svc1',
+      name: 'Weather API',
+      pricePerCall: 0.01,
+      endpoint,
+      x402: { method: 'get' },
+    });
+    const plan = await (svc as unknown as { validate: Validate }).validate(
+      rawX402({ city: 'Abuja' }),
+      'llm',
+      10,
+      false,
+      [],
+    );
+    expect(plan.kind).toBe('x402');
+    expect(plan.service).toMatchObject({ id: 'svc1', name: 'Weather API', pricePerCall: 0.01 });
+    expect(plan.x402).toEqual({ url: endpoint, method: 'GET' });
+    expect(plan.budget).toBe(0.01);
+    expect(plan.input).toEqual({ city: 'Abuja' });
+  });
+
+  it('defaults the method to GET when the service stores none', async () => {
+    const svc = makeWithX402({
+      id: 'svc2',
+      name: 'Price Feed',
+      pricePerCall: 0.005,
+      endpoint: 'https://prices.example/btc',
+      x402: {},
+    });
+    const plan = await (svc as unknown as { validate: Validate }).validate(
+      rawX402(),
+      'llm',
+      10,
+      false,
+      [],
+    );
+    expect(plan.x402?.method).toBe('GET');
+  });
+
+  it('returns none when no x402 service matches', async () => {
+    const svc = makeWithX402(null);
+    const plan = await (svc as unknown as { validate: Validate }).validate(
+      rawX402(),
+      'llm',
+      10,
+      false,
+      [],
+    );
+    expect(plan.kind).toBe('none');
+    expect(plan.service).toBeNull();
+  });
+});

@@ -32,6 +32,7 @@ import {
   getDelegate,
   getManagedSession,
   managedSessionPay,
+  payX402Server,
   getGlobals,
   getPinnedCommitments,
   type ManagedSession,
@@ -114,7 +115,7 @@ type Bind = { policyId?: string; publicRuleId?: string };
 type Line = { payee: string; amount: string; reason: string };
 type PlanLine = { payee: string; amount: number; reason?: string };
 type Plan = {
-  kind: 'pay' | 'disburse' | 'hire';
+  kind: 'pay' | 'disburse' | 'hire' | 'x402';
   lane: 'private' | 'public';
   summary: string;
   lines: PlanLine[];
@@ -122,6 +123,9 @@ type Plan = {
   bind: Bind;
   serviceName?: string;
   serviceId?: string;
+  // For an x402 call: the payable endpoint + method. The session key pays per-call
+  // from its buffer, so this lane never touches the vault-release rule flow.
+  x402?: { url: string; method: string };
   // The user's original request, so the agent can interpret the result against it.
   instruction?: string;
   // For a multi-function service: the function the agent chose (the dispatched action).
@@ -744,6 +748,27 @@ export function CommandChat() {
           bind,
         },
       });
+    } else if (result.kind === 'x402' && result.service && result.x402) {
+      // A metered pay-per-call: the session key pays it from its own buffer (not a vault
+      // release), so this plan carries the endpoint to hit, not a rule-bound release.
+      push({
+        id: nextId(),
+        role: 'plan',
+        status: 'pending',
+        plan: {
+          kind: 'x402',
+          lane,
+          summary: `Call ${result.service.name} (${usd(result.budget)}/call)`,
+          lines: [{ payee: result.service.name, amount: result.budget, reason: 'x402 call' }],
+          limit: appliedLimit,
+          bind,
+          serviceName: result.service.name,
+          serviceId: result.service.id,
+          instruction,
+          x402: result.x402,
+          ...(result.input ? { input: result.input } : {}),
+        },
+      });
     } else {
       push({ id: nextId(), role: 'agent', ok: false, text: result.rationale });
     }
@@ -942,6 +967,74 @@ export function CommandChat() {
           role: 'agent',
           ok: false,
           text: e instanceof Error ? e.message : 'Could not create the job. Please try again.',
+        });
+      }
+      return;
+    }
+    // x402: pay the external service per-call from the session buffer (server signs with
+    // the Managed Session key), then read the paid result back as a plain answer. No vault
+    // release, no rule proof: the session's own cap bounds the spend.
+    if (plan.kind === 'x402' && plan.x402) {
+      push({
+        id: nextId(),
+        role: 'agent',
+        text: `Calling ${plan.serviceName ?? 'the service'} and paying from your session buffer…`,
+      });
+      try {
+        const method = (plan.x402.method || 'GET').toUpperCase();
+        const params = plan.input;
+        const hasParams = !!params && Object.keys(params).length > 0;
+        // A GET endpoint takes params in the query string; others take a JSON body.
+        let url = plan.x402.url;
+        if (hasParams && method === 'GET') {
+          const qs = new URLSearchParams();
+          for (const [k, v] of Object.entries(params!)) {
+            qs.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+          }
+          url += (url.includes('?') ? '&' : '?') + qs.toString();
+        }
+        const res = await payX402Server({
+          url,
+          method,
+          ...(hasParams && method !== 'GET' ? { body: params } : {}),
+        });
+        qc.invalidateQueries({ queryKey: ['activity'] });
+        qc.invalidateQueries({ queryKey: ['vault'] });
+        if (!res.ok) {
+          push({
+            id: nextId(),
+            role: 'agent',
+            ok: false,
+            text: `${plan.serviceName ?? 'The service'} returned ${res.status}. ${String(res.body).slice(0, 300)}`,
+          });
+          return;
+        }
+        // Interpret the paid result into a plain answer to the original request.
+        let parsed: unknown = res.body;
+        try {
+          parsed = JSON.parse(res.body);
+        } catch {
+          /* keep the raw text */
+        }
+        const answer = await interpretResult(plan.instruction ?? '', parsed);
+        const paid =
+          res.recordedUsdc != null ? usd(res.recordedUsdc) : usd(plan.lines[0]?.amount ?? 0);
+        const body = answer && answer.trim() ? answer.trim() : String(res.body).slice(0, 1500);
+        push({
+          id: nextId(),
+          role: 'agent',
+          ok: true,
+          text: `${body}\n\n(Paid ${paid} from your session buffer.)`,
+        });
+      } catch (e) {
+        push({
+          id: nextId(),
+          role: 'agent',
+          ok: false,
+          text:
+            e instanceof Error
+              ? e.message
+              : 'Could not complete the x402 call. Make sure a Managed Session is enabled and funded.',
         });
       }
       return;
@@ -1886,7 +1979,7 @@ function ChatBubble({
               className="flex items-center justify-between rounded-lg bg-black/20 px-2.5 py-1.5 text-xs"
             >
               <span className="font-mono text-slate-300">
-                {plan.kind === 'hire' ? l.payee : short(l.payee)}
+                {plan.kind === 'hire' || plan.kind === 'x402' ? l.payee : short(l.payee)}
               </span>
               <span className="text-slate-400">
                 {usd(l.amount)}
@@ -1904,10 +1997,16 @@ function ChatBubble({
         )}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
           <span>total {usd(total)}</span>
-          <span className="inline-flex items-center gap-1 text-violet-300">
-            {plan.limit.isPrivate ? <EyeOff size={11} /> : <Eye size={11} />} rule:{' '}
-            {plan.limit.label}
-          </span>
+          {plan.kind === 'x402' ? (
+            <span className="inline-flex items-center gap-1 text-violet-300">
+              <ShieldCheck size={11} /> paid from your session buffer
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-violet-300">
+              {plan.limit.isPrivate ? <EyeOff size={11} /> : <Eye size={11} />} rule:{' '}
+              {plan.limit.label}
+            </span>
+          )}
         </div>
         {msg.status === 'pending' ? (
           <div className="mt-3 flex gap-2">
