@@ -129,7 +129,7 @@ class CleverConMCPServer {
           case 'settle_task':
             return await settleTaskHandler(args || {}, this.config);
           case 'pay_x402':
-            return await payX402Handler(args || {});
+            return await payX402Handler(args || {}, this.config);
           case 'set_limit':
             return await setLimitHandler(args || {}, this.config);
           case 'list_limits':
