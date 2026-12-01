@@ -74,6 +74,17 @@ export interface ContactLinks {
   discord?: string;
 }
 
+/** The x402 payment requirement an external bazaar service declares. */
+export interface X402Info {
+  facilitator: string;
+  resource: string;
+  scheme: string;
+  network: string;
+  asset: string;
+  maxAmountRequired: string;
+  payTo: string;
+}
+
 /** A human label for a function's pricing, e.g. "Free", "$0.02 / call", "$5 / month". */
 export function pricingLabel(p?: FunctionPricing | null): string {
   if (!p || p.model === 'free') return 'Free';
@@ -110,6 +121,8 @@ export interface Service {
   verified: boolean;
   /** External x402 service ingested from a Bazaar facilitator (not a native provider). */
   external?: boolean;
+  /** The x402 payment requirement for an external service (facilitator, payTo, price). */
+  x402?: X402Info | null;
   /** How the service charges: x402 one-shot or MPP metered. */
   pricingModel: string;
   /** Verification tier (T1 trustless / T2 attestable / T3 human). */
@@ -147,6 +160,7 @@ interface ApiService {
   reviewCount?: number;
   verified?: boolean;
   external?: boolean;
+  x402?: X402Info | null;
   tier?: Tier;
   verification?: Verification | null;
   interaction?: string | null;
@@ -263,6 +277,7 @@ function mapApiService(s: ApiService): Service {
     settlements: s.settlements ?? 0,
     verified: !!s.verified,
     external: !!s.external,
+    x402: s.x402 ?? null,
     pricingModel: s.pricingModel,
     tier: s.tier ?? 'T2',
     verification: s.verification ?? null,
@@ -416,6 +431,7 @@ export async function getService(id: string): Promise<ServiceDetail> {
     settlements: s.settlements ?? 0,
     verified: !!s.verified,
     external: !!s.external,
+    x402: s.x402 ?? null,
     tier: s.tier ?? 'T2',
     verification: s.verification ?? null,
     interaction: s.interaction ?? null,

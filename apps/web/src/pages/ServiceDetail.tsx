@@ -38,6 +38,7 @@ import {
   type ServiceFunction,
   type ContactLinks,
   type ServiceSetupStatus,
+  type X402Info,
 } from '../lib/services';
 import { createTask } from '../lib/tasks';
 import { getGithubOAuthStatus, getGithubAuthorizeUrl } from '../lib/oauth';
@@ -88,12 +89,24 @@ function placeholderFor(k: string): string {
   return `Enter ${humanizeField(k).toLowerCase()}`;
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 function MeteredHireBox({
   paymentModel,
   external,
+  x402,
+  endpoint,
 }: {
   paymentModel?: string | null;
   external?: boolean;
+  x402?: X402Info | null;
+  endpoint?: string;
 }) {
   const label = paymentModelLabel(paymentModel) ?? 'Metered';
   return (
@@ -105,6 +118,29 @@ function MeteredHireBox({
           External x402 service from the open bazaar. CleverCon does not vouch for it; your agent
           pays it from a small buffer, and your rule caps the exposure.
         </p>
+      )}
+      {external && (
+        <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-3">
+          <div className="text-xs font-medium text-slate-300">Pay with your agent key</div>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+            Fund a small USDC buffer to your agent&apos;s own key from your vault under a rule, then
+            your agent pays per call. Over MCP, ask it to run{' '}
+            <code className="text-slate-300">pay_x402</code>:
+          </p>
+          <pre className="mt-1.5 overflow-x-auto rounded bg-black/40 px-2.5 py-2 font-mono text-[11px] text-slate-300">
+            pay_x402 · url: {endpoint ?? x402?.resource ?? ''}
+          </pre>
+          {x402 && (
+            <div className="mt-1.5 text-[10px] text-slate-600">
+              facilitator {hostOf(x402.facilitator)} · pays {x402.payTo.slice(0, 6)}…
+              {x402.payTo.slice(-4)} · {x402.network}
+            </div>
+          )}
+          <p className="mt-1.5 text-[10px] text-slate-600">
+            In code: <code className="text-slate-500">createPayingFetch</code> from
+            @clevercon/agent-sdk.
+          </p>
+        </div>
       )}
       <p className="mt-2 text-sm leading-relaxed text-slate-400">
         This service bills per use, not as a one-off escrowed job. Your agent pays it directly from
@@ -955,7 +991,12 @@ export function ServiceDetail() {
                 </p>
               </div>
             ) : isMetered(service) ? (
-              <MeteredHireBox paymentModel={service.paymentModel} external={service.external} />
+              <MeteredHireBox
+                paymentModel={service.paymentModel}
+                external={service.external}
+                x402={service.x402}
+                endpoint={service.endpoint}
+              />
             ) : (
               <HireBox
                 key={chosenKey ?? 'default'}

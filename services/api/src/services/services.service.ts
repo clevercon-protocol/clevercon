@@ -149,6 +149,9 @@ function serialize(s: ServiceWithRep, verified: Set<string>, stat?: PayerStat) {
     // CleverCon provider). The UI badges it and notes it is bounded by the buyer's rule.
     external: s.source === 'x402-bazaar',
     source: s.source ?? null,
+    // The x402 payment requirement (facilitator, payTo, asset, price, network) for an
+    // external service, so the dapp can show how the agent pays it. Null for native.
+    x402: s.x402 ?? null,
     // System-managed endpoint health (auto-recovering). The directory already hides
     // unhealthy services; this lets a direct link show it is temporarily unavailable.
     healthy: s.healthy,

@@ -45,6 +45,7 @@ import {
   getActivitySchema,
 } from './tools/money.js';
 import { disbursePrivateHandler, disbursePrivateSchema } from './tools/disburse-private.js';
+import { payX402Handler, payX402Schema } from './tools/pay-x402.js';
 import {
   sessionPayHandler,
   sessionPaySchema,
@@ -88,6 +89,8 @@ class CleverConMCPServer {
         sessionScopeSchema,
         hireAgentSchema,
         settleTaskSchema,
+        // external x402 (pay a metered bazaar service from the agent key)
+        payX402Schema,
         // limits
         setLimitSchema,
         listLimitsSchema,
@@ -125,6 +128,8 @@ class CleverConMCPServer {
             return await hireAgentHandler(args || {}, this.config);
           case 'settle_task':
             return await settleTaskHandler(args || {}, this.config);
+          case 'pay_x402':
+            return await payX402Handler(args || {});
           case 'set_limit':
             return await setLimitHandler(args || {}, this.config);
           case 'list_limits':
