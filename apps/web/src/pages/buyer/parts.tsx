@@ -1725,14 +1725,6 @@ export function GettingStarted() {
   );
 }
 
-// ── Agent wallet (agent-key mode, for paying external x402/MPP services) ─────────
-
-/**
- * Register the user's OWN agent key. We store only the public key; the agent
- * holds the secret and signs its own payments, so it stays non-custodial. The
- * vault will top this address up in bounded amounts under the user's policy
- * (agent-key mode). Top-up + x402 payment are a later slice.
- */
 /**
  * Managed Sessions: the public ("Fast") lane. The owner authorizes a bounded scope
  * once with their wallet (total budget + payee allowlist + expiry); thereafter the

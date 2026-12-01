@@ -226,7 +226,7 @@ const OFFERINGS: {
     icon: Boxes,
     name: 'Agent SDK',
     status: 'live',
-    body: 'Embed bounded, non-custodial spending (pay, disburse, hire), or agent-key mode for external x402 services, into any app or agent in a few lines.',
+    body: 'Embed bounded, non-custodial spending (pay, disburse, hire), or session-key x402 payments to external services, into any app or agent in a few lines.',
     href: 'https://www.npmjs.com/package/@clevercon/agent-sdk',
     hrefLabel: 'npm install @clevercon/agent-sdk',
   },
@@ -240,9 +240,9 @@ const OFFERINGS: {
   },
   {
     icon: Zap,
-    name: 'Agent-key mode (x402)',
+    name: 'External x402 services',
     status: 'live',
-    body: "Top up an agent's own wallet from the vault under your policy, then let it pay external x402 services, settling in the same USDC.",
+    body: 'Fund your session key with a small buffer from the vault under your policy, then let your agent pay external x402 services from it, settling in the same USDC. One key for public spends and x402, no separate wallet.',
   },
   {
     icon: Sparkles,

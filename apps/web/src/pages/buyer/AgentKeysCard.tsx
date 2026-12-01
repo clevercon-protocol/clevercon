@@ -19,7 +19,7 @@ import { Card, CardHeader, controls } from '../../components/ui';
 const inputCls = controls.field;
 const primaryBtn = controls.primary;
 
-// A self-custody agent key the owner authorized, remembered on THIS device so the
+// A self-custody session key the owner authorized, remembered on THIS device so the
 // dapp can list + manage it (the chain is not indexed by owner). The secret is never
 // stored - only the public key + what it was bound to. Scoped by the connected
 // account so a different wallet on the same device never sees another account's keys.
@@ -84,7 +84,7 @@ type Reveal =
   | { kind: 'generated'; secret: string; publicKey: string }
   | { kind: 'pasted'; publicKey: string };
 
-/** A single authorized agent key, with its live on-chain scope + pause/revoke. */
+/** A single authorized session key, with its live on-chain scope + pause/revoke. */
 function AgentKeyRow({
   k,
   onForget,
@@ -121,7 +121,7 @@ function AgentKeyRow({
     <div className="rounded-xl bg-white/[0.04] p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[13px] font-medium text-white">{k.label || 'Agent key'}</div>
+          <div className="text-[13px] font-medium text-white">{k.label || 'Session key'}</div>
           <div className="truncate font-mono text-[11px] text-slate-500" title={k.publicKey}>
             {k.publicKey.slice(0, 8)}…{k.publicKey.slice(-6)}
           </div>
@@ -182,7 +182,7 @@ function AgentKeyRow({
         <button
           onClick={() => {
             const msg = s
-              ? 'Revoke this agent key on-chain? It can spend nothing after (one wallet signature).'
+              ? 'Revoke this session key on-chain? It can spend nothing after (one wallet signature).'
               : 'Remove this key from the list?';
             if (!window.confirm(msg)) return;
             if (s) revoke.mutate();
@@ -281,14 +281,14 @@ export function AgentKeysCard() {
     <Card className="p-0">
       <CardHeader
         icon={KeyRound}
-        title="Agent keys (self-custody)"
-        hint="Authorize a key your agent holds, bounded by a cap and/or a public rule. Bring your own key (paste its address) or generate one here. One signature; then it spends hands-off (SDK/MCP local mode). Pause or revoke any time."
+        title="Session keys (self-custody)"
+        hint="Authorize a session key your agent holds, bounded by a cap and/or a public rule. Bring your own key (paste its address) or generate one here. One signature; then it spends hands-off (SDK/MCP local mode) and pays x402 services from its funded buffer. Pause or revoke any time."
       />
       <div className="p-5 pt-4">
         {reveal ? (
           <div className="space-y-3">
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-[12.5px] leading-relaxed text-slate-300">
-              Agent key authorized on-chain. Provision your agent with the config below, then it
+              Session key authorized on-chain. Provision your agent with the config below, then it
               spends within your rule hands-off. Pause or revoke it here any time.
             </div>
             {reveal.kind === 'generated' ? (
@@ -298,7 +298,7 @@ export function AgentKeysCard() {
                   shown once and we do not keep it. Put it in your agent (local mode):
                 </p>
                 <CopyLine
-                  label="Agent key address (public - already authorized)"
+                  label="Session key address (public - already authorized)"
                   value={reveal.publicKey}
                 />
                 <CopyLine
@@ -375,7 +375,9 @@ export function AgentKeysCard() {
 
               {mode === 'paste' && (
                 <label className="block">
-                  <span className="mb-1 block text-xs text-slate-500">Agent key address (G…)</span>
+                  <span className="mb-1 block text-xs text-slate-500">
+                    Session key address (G…)
+                  </span>
                   <input
                     value={pasted}
                     onChange={(e) => setPasted(e.target.value)}
@@ -436,7 +438,7 @@ export function AgentKeysCard() {
                 disabled={!canSubmit || register.isPending}
                 className={primaryBtn + ' w-full'}
               >
-                {register.isPending ? 'Authorizing…' : 'Authorize agent key'}
+                {register.isPending ? 'Authorizing…' : 'Authorize session key'}
               </button>
               {register.error && <p className="text-sm text-red-400">{readErr(register.error)}</p>}
               <p className="text-[11px] text-slate-600">
@@ -451,7 +453,7 @@ export function AgentKeysCard() {
         {keys.length > 0 && (
           <div className="mt-5 space-y-2 border-t border-white/[0.06] pt-4">
             <div className="text-[11px] uppercase tracking-wider text-slate-500">
-              Your agent keys
+              Your session keys
             </div>
             {keys.map((k) => (
               <AgentKeyRow

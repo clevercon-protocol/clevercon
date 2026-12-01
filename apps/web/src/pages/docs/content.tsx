@@ -203,7 +203,7 @@ function WhatYouCanDo() {
           [
             'Pay per call for an API or plugin',
             '"Pay the data API 0.05 for this call"',
-            'Vault tab, Agent keys',
+            'Vault tab, Session keys',
           ],
           ['Offer your own service', 'n/a (you run it)', 'Provider console'],
         ]}
@@ -287,7 +287,7 @@ function WhatYouCanDo() {
       </P>
       <UL>
         <LI>
-          <B>By hand:</B> the Vault tab, Agent keys, authorize a session (a cap, an allowlist, an
+          <B>By hand:</B> the Vault tab, Session keys, authorize a session (a cap, an allowlist, an
           expiry).
         </LI>
         <LI>
@@ -860,7 +860,7 @@ function Spending() {
         runs with only the session key.
       </P>
       <UseCase title="An agent pays a data API per call">
-        You authorize a session on the Vault tab (Agent keys): cap $40, allowlist the API address,
+        You authorize a session on the Vault tab (Session keys): cap $40, allowlist the API address,
         expiry 7 days, bound to the metered-API rule. The agent then pays per call with no prompt:
       </UseCase>
       <CodeBlock code={SDK_SESSION_PAY} lang="ts" />
@@ -1202,10 +1202,10 @@ function Mcp() {
           Private lane: create and pin a private rule (Rules tab), choose Reveal, copy its policy
           key (<Code>ccpk1_</Code>), and mint an API key (<Code>cc_...</Code>) in the Developer
           console (needed for the keyless relay and for hiring / reads). Public local: on the Vault
-          tab under Agent keys, authorize a session and copy its session secret (<Code>S...</Code>);
-          add an API key only to also hire / read / discover. Public server: on the Vault tab enable
-          a Managed Session and mint an API key. See the lane table below for exactly what each
-          needs.
+          tab under Session keys, authorize a session and copy its session secret (<Code>S...</Code>
+          ); add an API key only to also hire / read / discover. Public server: on the Vault tab
+          enable a Managed Session and mint an API key. See the lane table below for exactly what
+          each needs.
         </Step>
         <Step n={3} title="Add the config and restart">
           Paste the matching block below into your MCP client (Claude Desktop: Settings, Developer,

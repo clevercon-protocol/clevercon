@@ -337,7 +337,7 @@ function AllowedServicesPicker({
   }, [q]);
   const { data } = useQuery({
     // Native services only: this allow-list feeds the escrow hire flow, whereas x402
-    // bazaar services are metered (paid per call via the agent key), not escrow-hired.
+    // bazaar services are metered (paid per call via the session key), not escrow-hired.
     queryKey: ['svc-search', debounced],
     queryFn: () => getServices({ q: debounced, limit: 8, source: 'native' }),
     enabled: open,
@@ -496,7 +496,7 @@ export function CommandChat() {
 
   const { data: servicePage } = useQuery({
     // Native only: the chat hire flow plans/reconciles escrow hires; x402 bazaar
-    // services are metered (agent-key), discovered separately in the directory.
+    // services are metered (session-key), discovered separately in the directory.
     queryKey: ['services', { picker: true, source: 'native' }],
     queryFn: () => getServices({ limit: 100, source: 'native' }),
   });
