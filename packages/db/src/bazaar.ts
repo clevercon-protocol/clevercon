@@ -82,13 +82,13 @@ export function mapBazaarResource(
 
   const accepts = Array.isArray(r.accepts) ? r.accepts : [];
   const want = (opts.network ?? '').toLowerCase();
-  const isStellar = (a: BazaarAccept) =>
-    String(a?.network ?? '')
-      .toLowerCase()
-      .startsWith('stellar');
-  const pick =
-    accepts.find((a) => isStellar(a) && (!want || String(a.network).toLowerCase() === want)) ??
-    accepts.find(isStellar);
+  const net = (a: BazaarAccept) => String(a?.network ?? '').toLowerCase();
+  // When a target network is configured, require an accept on EXACTLY that network (so a
+  // testnet deploy never lists a mainnet-payee service it could not pay). Only when no
+  // network is configured do we take any Stellar accept.
+  const pick = want
+    ? accepts.find((a) => net(a) === want)
+    : accepts.find((a) => net(a).startsWith('stellar'));
   if (!pick) return null;
 
   const payTo = typeof pick.payTo === 'string' ? pick.payTo.trim() : '';

@@ -96,7 +96,7 @@ describe('mapBazaarResource', () => {
     expect(m!.x402.scheme).toBe('upto');
   });
 
-  it('honors a network filter but falls back to any Stellar entry', () => {
+  it('picks the accept matching the configured network', () => {
     const multi = resource({
       accepts: [
         { network: 'stellar:pubnet', payTo: PAYEE, maxAmountRequired: '5' },
@@ -105,6 +105,15 @@ describe('mapBazaarResource', () => {
     });
     const m = mapBazaarResource(multi, 'f', { network: 'stellar:testnet' });
     expect(m!.x402.maxAmountRequired).toBe('7');
+  });
+
+  it('drops a resource with no accept on the configured network (no mainnet fallback)', () => {
+    const pubnetOnly = resource({
+      accepts: [{ network: 'stellar:pubnet', payTo: PAYEE, maxAmountRequired: '5' }],
+    });
+    expect(mapBazaarResource(pubnetOnly, 'f', { network: 'stellar:testnet' })).toBeNull();
+    // With no configured network, any Stellar accept is allowed.
+    expect(mapBazaarResource(pubnetOnly, 'f')).not.toBeNull();
   });
 });
 
