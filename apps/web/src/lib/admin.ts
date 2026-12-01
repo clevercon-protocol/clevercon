@@ -192,6 +192,21 @@ export interface AdminDispute {
   resolvedAt: string | null;
 }
 
+/** Result of an x402 Bazaar ingest run. */
+export interface BazaarSyncResult {
+  configured: boolean;
+  facilitator: string;
+  fetched: number;
+  upserted: number;
+  deactivated: number;
+  error?: string;
+}
+
+/** Trigger an x402 Bazaar ingest from the configured facilitator (admin). */
+export async function syncBazaar(): Promise<BazaarSyncResult> {
+  return apiPost<BazaarSyncResult>('/admin/bazaar/sync', {});
+}
+
 export async function getDisputes(): Promise<AdminDispute[]> {
   if (isDemo()) return [];
   const res = await apiFetch<{ items: AdminDispute[] }>('/admin/disputes');

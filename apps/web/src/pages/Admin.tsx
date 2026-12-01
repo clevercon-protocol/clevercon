@@ -21,6 +21,7 @@ import {
   setFee,
   claimFees,
   getMarketplaceAnalytics,
+  syncBazaar,
   getAdminServices,
   moderateService,
   getDisputes,
@@ -694,6 +695,66 @@ function MarketplaceAnalyticsCard() {
   );
 }
 
+/** Trigger + report an x402 Bazaar ingest from the configured facilitator. */
+function BazaarSyncCard() {
+  const qc = useQueryClient();
+  const sync = useMutation({
+    mutationFn: syncBazaar,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-marketplace'] });
+      qc.invalidateQueries({ queryKey: ['admin-services'] });
+      qc.invalidateQueries({ queryKey: ['services'] });
+    },
+  });
+  const r = sync.data;
+  return (
+    <div className="rounded-2xl bg-white/[0.04] p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold text-slate-300">x402 Bazaar</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Ingest external x402 services from the configured discovery facilitator into the
+            directory. Also runs hourly in the background.
+          </p>
+        </div>
+        <button
+          onClick={() => sync.mutate()}
+          disabled={sync.isPending}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-sm text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
+        >
+          {sync.isPending ? 'Syncing…' : 'Sync now'}
+        </button>
+      </div>
+      {r && (
+        <div className="mt-4 text-sm">
+          {!r.configured ? (
+            <p className="text-amber-300">
+              No facilitator configured. Set BAZAAR_FACILITATOR_URL on the API and workers, then
+              redeploy.
+            </p>
+          ) : r.error ? (
+            <p className="text-amber-300">
+              Facilitator {r.facilitator}: {r.error}
+            </p>
+          ) : (
+            <p className="text-slate-300">
+              <span className="text-emerald-300">{r.upserted}</span> listed,{' '}
+              <span className="text-slate-400">{r.fetched}</span> fetched,{' '}
+              <span className="text-slate-400">{r.deactivated}</span> deactivated from{' '}
+              <span className="font-mono text-xs text-slate-500">{r.facilitator}</span>.
+            </p>
+          )}
+        </div>
+      )}
+      {sync.error && (
+        <p className="mt-3 text-sm text-amber-300">
+          {(sync.error as Error).message || 'Could not run the sync.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Admin() {
   return (
     <section className="space-y-6">
@@ -706,6 +767,7 @@ export function Admin() {
       <MarketplaceAnalyticsCard />
       <ActivationFunnelCard />
       <FeesCard />
+      <BazaarSyncCard />
       <ServicesModerationCard />
       <OrgsCard />
       <UsersCard />
