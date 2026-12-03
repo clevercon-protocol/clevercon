@@ -33,6 +33,45 @@ npm install -g @clevercon/mcp     # gives the `clevercon-mcp` command
 npm install @clevercon/mcp        # run via node_modules/.bin/clevercon-mcp
 ```
 
+## Hosted server (connect by URL, no install)
+
+If you only want the **public (server) lane** and no local setup, point your client at
+the hosted CleverCon MCP server over HTTP and authenticate with a scoped API key. No
+Node, no npm, no `npx`.
+
+1. In the dapp, enable a **Managed Session** on the Vault tab and mint a scoped **API
+   key** (`cc_<prefix>.<secret>`) in the Developer console.
+2. Add a remote MCP server to your client pointing at the hosted URL, with the key as a
+   bearer token. For clients that take a URL + headers:
+
+   ```
+   URL:     https://<your-hosted-mcp-host>/mcp
+   Header:  Authorization: Bearer cc_<prefix>.<secret>
+   ```
+
+   For clients that use JSON config with an HTTP transport:
+
+   ```json
+   {
+     "mcpServers": {
+       "clevercon": {
+         "type": "http",
+         "url": "https://<your-hosted-mcp-host>/mcp",
+         "headers": { "Authorization": "Bearer cc_<prefix>.<secret>" }
+       }
+     }
+   }
+   ```
+
+The hosted server runs the **server lane only**: every spend goes through your Managed
+Session via the API, bounded on-chain, so it never holds a key that can move funds
+outside your rule. The private, zero-knowledge lane (`disburse_private`) is **not** on
+the hosted server by design, it needs a local policy key and client-side proving, so
+use the local stdio server below for private spends.
+
+Transport is MCP **Streamable HTTP**, stateless: send the API key on every request.
+`GET /health` returns liveness.
+
 ## Two spending lanes
 
 A spend is authorized in one of two ways; you pick per agent by which keys you provide.

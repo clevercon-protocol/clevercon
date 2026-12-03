@@ -54,113 +54,133 @@ import {
 } from './tools/session.js';
 import type { ApiConfig } from './api-client.js';
 
-function getConfig(): ApiConfig {
+export function getConfig(): ApiConfig {
   return {
     api_url: process.env.CLEVERCON_API_URL || 'https://cleverconapi-production.up.railway.app',
     api_key: process.env.CLEVERCON_API_KEY,
   };
 }
 
-class CleverConMCPServer {
-  private server: Server;
-  private config: ApiConfig;
+export interface BuildServerOptions {
+  /** Hosted/remote server: it has no local secrets, so hide the self-custody-only
+   *  private lane (`disburse_private`) and refuse it if called. Everything else runs
+   *  through the API (server lane), so it works over a URL with just an API key. */
+  remote?: boolean;
+}
 
-  constructor() {
-    this.config = getConfig();
-    this.server = new Server(
-      // The version is stamped from package.json at bundle time (esbuild define), so a
-      // client can tell which build it is talking to. Falls back for a non-bundled dev run.
-      { name: 'clevercon-mcp-server', version: process.env.MCP_VERSION ?? '0.6.0' },
-      { capabilities: { tools: {} } },
-    );
-    this.setupHandlers();
-  }
+/**
+ * Build a configured MCP {@link Server} bound to one {@link ApiConfig}. Shared by the
+ * local stdio entry (bin.ts) and the hosted HTTP entry (http.ts), so both expose the
+ * same tools and dispatch. On a `remote` server the private lane is not advertised.
+ */
+export function buildServer(config: ApiConfig, opts: BuildServerOptions = {}): Server {
+  const remote = !!opts.remote;
+  const server = new Server(
+    // The version is stamped from package.json at bundle time (esbuild define), so a
+    // client can tell which build it is talking to. Falls back for a non-bundled dev run.
+    { name: 'clevercon-mcp-server', version: process.env.MCP_VERSION ?? '0.6.0' },
+    { capabilities: { tools: {} } },
+  );
 
-  private setupHandlers() {
-    this.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [
-        // discovery
-        searchServicesSchema,
-        getServiceSchema,
-        // spend (pay/disburse are retired and intentionally not advertised; see the
-        // graceful fallback in the call handler that points callers to the live tools)
-        disbursePrivateSchema,
-        sessionPaySchema,
-        sessionScopeSchema,
-        hireAgentSchema,
-        settleTaskSchema,
-        // external x402 (pay a metered bazaar service from the agent key)
-        payX402Schema,
-        // limits
-        setLimitSchema,
-        listLimitsSchema,
-        // state
-        getBudgetSchema,
-        getActivitySchema,
-        listTasksSchema,
-        getTaskSchema,
-        approveTaskSchema,
-        answerStepSchema,
-        uploadFileSchema,
-        disputeTaskSchema,
-      ],
-    }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [
+      // discovery
+      searchServicesSchema,
+      getServiceSchema,
+      // spend. `disburse_private` is the only self-custody-LOCAL tool (it proves a
+      // private rule on the agent's machine), so a hosted server never advertises it.
+      ...(remote ? [] : [disbursePrivateSchema]),
+      sessionPaySchema,
+      sessionScopeSchema,
+      hireAgentSchema,
+      settleTaskSchema,
+      // external x402 (pay a metered bazaar service)
+      payX402Schema,
+      // limits
+      setLimitSchema,
+      listLimitsSchema,
+      // state
+      getBudgetSchema,
+      getActivitySchema,
+      listTasksSchema,
+      getTaskSchema,
+      approveTaskSchema,
+      answerStepSchema,
+      uploadFileSchema,
+      disputeTaskSchema,
+    ],
+  }));
 
-    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-      try {
-        const { name, arguments: args } = request.params;
-        switch (name) {
-          case 'search_services':
-            return await searchServicesHandler(args || {}, this.config);
-          case 'get_service':
-            return await getServiceHandler(args || {}, this.config);
-          case 'pay':
-            return await payHandler();
-          case 'disburse':
-            return await disburseHandler();
-          case 'disburse_private':
-            return await disbursePrivateHandler(args || {}, this.config);
-          case 'session_pay':
-            return await sessionPayHandler(args || {}, this.config);
-          case 'session_scope':
-            return await sessionScopeHandler(this.config);
-          case 'hire_agent':
-            return await hireAgentHandler(args || {}, this.config);
-          case 'settle_task':
-            return await settleTaskHandler(args || {}, this.config);
-          case 'pay_x402':
-            return await payX402Handler(args || {}, this.config);
-          case 'set_limit':
-            return await setLimitHandler(args || {}, this.config);
-          case 'list_limits':
-            return await listLimitsHandler(args || {}, this.config);
-          case 'get_budget':
-            return await getBudgetHandler(args || {}, this.config);
-          case 'get_activity':
-            return await getActivityHandler(args || {}, this.config);
-          case 'list_tasks':
-            return await listTasksHandler(args || {}, this.config);
-          case 'get_task':
-            return await getTaskHandler(args || {}, this.config);
-          case 'approve_task':
-            return await approveTaskHandler(args || {}, this.config);
-          case 'answer_step':
-            return await answerStepHandler(args || {}, this.config);
-          case 'upload_file':
-            return await uploadFileHandler(args || {}, this.config);
-          case 'dispute_task':
-            return await disputeTaskHandler(args || {}, this.config);
-          default:
-            throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
-        }
-      } catch (error) {
-        if (error instanceof McpError) throw error;
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    try {
+      const { name, arguments: args } = request.params;
+      if (remote && name === 'disburse_private') {
         throw new McpError(
-          ErrorCode.InternalError,
-          `Tool execution failed: ${error instanceof Error ? error.message : String(error)}`,
+          ErrorCode.InvalidRequest,
+          'disburse_private (the private, zero-knowledge lane) needs a local policy key and cannot run on the hosted server. Use the local server (npx -y @clevercon/mcp) with CLEVERCON_POLICY_KEY for private spends.',
         );
       }
-    });
+      switch (name) {
+        case 'search_services':
+          return await searchServicesHandler(args || {}, config);
+        case 'get_service':
+          return await getServiceHandler(args || {}, config);
+        case 'pay':
+          return await payHandler();
+        case 'disburse':
+          return await disburseHandler();
+        case 'disburse_private':
+          return await disbursePrivateHandler(args || {}, config);
+        case 'session_pay':
+          return await sessionPayHandler(args || {}, config);
+        case 'session_scope':
+          return await sessionScopeHandler(config);
+        case 'hire_agent':
+          return await hireAgentHandler(args || {}, config);
+        case 'settle_task':
+          return await settleTaskHandler(args || {}, config);
+        case 'pay_x402':
+          return await payX402Handler(args || {}, config);
+        case 'set_limit':
+          return await setLimitHandler(args || {}, config);
+        case 'list_limits':
+          return await listLimitsHandler(args || {}, config);
+        case 'get_budget':
+          return await getBudgetHandler(args || {}, config);
+        case 'get_activity':
+          return await getActivityHandler(args || {}, config);
+        case 'list_tasks':
+          return await listTasksHandler(args || {}, config);
+        case 'get_task':
+          return await getTaskHandler(args || {}, config);
+        case 'approve_task':
+          return await approveTaskHandler(args || {}, config);
+        case 'answer_step':
+          return await answerStepHandler(args || {}, config);
+        case 'upload_file':
+          return await uploadFileHandler(args || {}, config);
+        case 'dispute_task':
+          return await disputeTaskHandler(args || {}, config);
+        default:
+          throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
+      }
+    } catch (error) {
+      if (error instanceof McpError) throw error;
+      throw new McpError(
+        ErrorCode.InternalError,
+        `Tool execution failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  });
+
+  return server;
+}
+
+class CleverConMCPServer {
+  private server: Server;
+
+  constructor() {
+    this.server = buildServer(getConfig());
   }
 
   async run() {
