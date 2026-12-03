@@ -45,7 +45,7 @@ export const hireAgentSchema = {
       policyId: {
         type: 'string',
         description:
-          'Spend policy to enforce on-chain. Omit to bind your configured rule (CLEVERCON_POLICY_ID, or the CLEVERCON_POLICY_KEY you copied from the Rules tab), exactly like picking a rule in the app. A hire with no rule (passed or configured) is blocked, never run under a throwaway.',
+          "Spend policy to enforce on-chain. Omit to use your configured rule (CLEVERCON_POLICY_ID, or the CLEVERCON_POLICY_KEY from the Rules tab). In server (Managed Session) mode you may omit it entirely: the session's bound rule governs the payment, exactly like session_pay. In local/private mode a hire with no rule is blocked, never run under a throwaway.",
       },
       description: { type: 'string', maxLength: 2000 },
       input: {
@@ -85,10 +85,12 @@ export async function hireAgentHandler(
     const boundPolicyId =
       (typeof policyId === 'string' && policyId ? policyId : undefined) ??
       (await resolveConfiguredPolicyId(client));
-    // Fail closed: a spend must run under a rule you set, never a throwaway. If no rule
-    // is configured (and none was passed), block the hire with guidance, exactly like
-    // the dapp refuses to spend with no rule selected.
-    if (!boundPolicyId) {
+    // Server (public) lane: the account's Managed Session already carries a bound rule the
+    // vault enforces when the provider is paid (exactly like session_pay), so a separate
+    // policy is NOT required. Local / private lane: a policy IS the rule, so fail closed
+    // when none is configured, the same way the dapp refuses to spend with no rule.
+    const serverLane = (process.env.CLEVERCON_PUBLIC_MODE || 'local').toLowerCase() === 'server';
+    if (!boundPolicyId && !serverLane) {
       throw new Error(
         'No spending rule configured, so this hire is blocked. A hire must run under a rule you set. ' +
           'Set CLEVERCON_POLICY_ID to a rule you created in the app (or CLEVERCON_POLICY_KEY for a private rule), then hire again. ' +
@@ -101,7 +103,8 @@ export async function hireAgentHandler(
       budget,
       ...(serviceId ? { serviceId } : {}),
       ...(functionKey ? { functionKey } : {}),
-      policyId: boundPolicyId,
+      // Omit when none: a server-lane hire settles under the Managed Session's bound rule.
+      ...(boundPolicyId ? { policyId: boundPolicyId } : {}),
       ...(description ? { description } : {}),
       ...(input ? { input } : {}),
     })) as { id: string };

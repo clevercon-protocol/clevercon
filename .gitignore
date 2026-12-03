@@ -4,6 +4,7 @@ node_modules/
 # Environment & secrets
 .env
 wallets.json
+.mcp.json
 
 # Build output
 dist/

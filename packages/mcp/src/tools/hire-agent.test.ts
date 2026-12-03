@@ -17,10 +17,12 @@ describe('hire_agent fail-closed', () => {
   beforeEach(() => {
     _resetConfiguredPolicyCache();
     for (const k of POLICY_ENVS) delete process.env[k];
+    delete process.env.CLEVERCON_PUBLIC_MODE;
   });
   afterEach(() => {
     _resetConfiguredPolicyCache();
     for (const k of POLICY_ENVS) delete process.env[k];
+    delete process.env.CLEVERCON_PUBLIC_MODE;
   });
 
   const config = { api_url: 'http://api.test', api_key: 'cc_test' };
@@ -37,6 +39,16 @@ describe('hire_agent fail-closed', () => {
     // With an explicit policyId the handler reaches the API call; a network error here
     // proves it got past the fail-closed guard (it did not block).
     const res = await hireAgentHandler({ ...baseArgs, policyId: 'pol_explicit' }, config);
+    const out = text(res);
+    expect(out).not.toContain('No spending rule configured');
+  });
+
+  it('does NOT block in server lane with no policy (the Managed Session rule governs)', async () => {
+    // Server mode: the account's Managed Session carries the bound rule, so a hire needs
+    // no separate policy. The handler must get past the guard to the API call (which
+    // errors on the unreachable test host), not block with the no-rule message.
+    process.env.CLEVERCON_PUBLIC_MODE = 'server';
+    const res = await hireAgentHandler({ ...baseArgs }, config);
     const out = text(res);
     expect(out).not.toContain('No spending rule configured');
   });
