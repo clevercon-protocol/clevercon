@@ -32,7 +32,13 @@ const API_URL = process.env.CLEVERCON_API_URL || 'https://cleverconapi-productio
 const PORT = Number(process.env.PORT || 8080);
 const MAX_BODY = 4_000_000;
 
-/** Pull the scoped API key from `Authorization: Bearer cc_...` or `x-clevercon-api-key`. */
+/**
+ * Pull the scoped API key from the request. A header is preferred
+ * (`Authorization: Bearer cc_...` or `x-clevercon-api-key`), but we also accept it as a
+ * URL query param (`?key=cc_...`) for clients that connect by URL only and cannot set a
+ * header, such as the Claude mobile app's custom connector. The key is bounded + revocable,
+ * but a URL can be logged, so prefer the header where the client allows it.
+ */
 function apiKeyFromReq(req: IncomingMessage): string | undefined {
   const auth = req.headers['authorization'];
   if (typeof auth === 'string' && /^bearer\s+/i.test(auth)) {
@@ -41,6 +47,12 @@ function apiKeyFromReq(req: IncomingMessage): string | undefined {
   const h = req.headers['x-clevercon-api-key'];
   if (typeof h === 'string' && h.trim()) return h.trim();
   if (Array.isArray(h) && h[0]) return String(h[0]).trim();
+  const qs = (req.url || '').split('?')[1];
+  if (qs) {
+    const p = new URLSearchParams(qs);
+    const k = p.get('key') || p.get('apiKey') || p.get('api_key');
+    if (k && k.trim()) return k.trim();
+  }
   return undefined;
 }
 
