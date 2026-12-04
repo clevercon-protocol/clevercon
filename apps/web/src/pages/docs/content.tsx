@@ -1121,12 +1121,16 @@ function DeveloperQuickstart() {
       </UL>
 
       <H2 id="mcp">Connect over MCP</H2>
-      <P>Create a rule in the app, copy its policy key, and add CleverCon to your MCP client:</P>
+      <P>
+        Fastest, no install: enable a Managed Session on the Vault tab, mint an API key, and point
+        your client at the hosted server by URL (see <A to="/docs/mcp">MCP server</A>). Or run it
+        locally, create a rule, copy its policy key, and add CleverCon to your MCP client:
+      </P>
       <CodeBlock code={MCP_PRIVATE} title="claude_desktop_config.json" />
       <P>
         Restart the client and your agent has the CleverCon tools. Then just ask it, for example:{' '}
-        <B>"Pay G...ALICE 2 USDC for the logo work."</B> Full tool list and config in{' '}
-        <A to="/docs/mcp">MCP server</A>.
+        <B>&quot;Pay G...ALICE 2 USDC for the logo work.&quot;</B> Full tool list and config (hosted
+        and local) in <A to="/docs/mcp">MCP server</A>.
       </P>
 
       <H2 id="sdk">Embed the SDK</H2>
@@ -1142,7 +1146,7 @@ function DeveloperQuickstart() {
           {
             to: '/docs/mcp',
             title: 'MCP server',
-            desc: 'The 16 tools, the two lanes, and config.',
+            desc: 'Every tool, the lanes, and config (hosted + local).',
           },
           {
             to: '/docs/sdk',
@@ -1178,15 +1182,78 @@ const MCP_LOCAL = `{
   }
 }`;
 
+// The hosted (remote) MCP endpoint: connect by URL with an API key, no install. Server
+// lane only (the account's Managed Session). Map a custom domain and swap this later.
+const HOSTED_MCP_URL = 'https://mcp-production-3b6f512a.up.railway.app/mcp';
+
+const MCP_HOSTED = `{
+  "mcpServers": {
+    "clevercon": {
+      "type": "http",
+      "url": "${HOSTED_MCP_URL}",
+      "headers": { "Authorization": "Bearer cc_...from the Developer console" }
+    }
+  }
+}`;
+
+const MCP_SERVER = `{
+  "mcpServers": {
+    "clevercon": {
+      "command": "npx",
+      "args": ["-y", "@clevercon/mcp"],
+      "env": {
+        "CLEVERCON_PUBLIC_MODE": "server",
+        "CLEVERCON_API_KEY": "cc_...from the Developer console"
+      }
+    }
+  }
+}`;
+
 function Mcp() {
   return (
     <>
       <Lead>
-        <Code>@clevercon/mcp</Code> gives any MCP client a bounded, non-custodial Stellar spending
-        account. Run it on demand with <Code>npx -y @clevercon/mcp</Code>; requires Node 18+.
+        CleverCon speaks the Model Context Protocol, so any MCP client (Claude Desktop, Cursor, your
+        own agent) can discover services, spend within your rules, hire, and read its budget.
+        Connect two ways: <B>by URL</B> to the hosted server (no install, public lane), or run{' '}
+        <Code>@clevercon/mcp</Code> locally with <Code>npx</Code> (all lanes, including the private
+        zero-knowledge lane). Either way the limits you set in the app are enforced on-chain.
       </Lead>
 
-      <H2 id="setup">Setup, step by step</H2>
+      <H2 id="hosted">Connect by URL (hosted, no install)</H2>
+      <P>
+        The fastest path, and the one that works on any device: point your client at the hosted
+        CleverCon MCP server and authenticate with an API key. No Node, no npm. This runs the public{' '}
+        <B>server</B> lane only: every spend goes through your Managed Session, bounded on-chain, so
+        the hosted server never holds a key that can move funds outside your rule. The private
+        zero-knowledge lane stays local (below).
+      </P>
+      <Steps>
+        <Step n={1} title="Enable a Managed Session">
+          On the Vault tab, enable a Managed Session bound to the rule it should spend under (a cap,
+          an expiry, and a public rule). That bound rule governs every spend the hosted server
+          makes.
+        </Step>
+        <Step n={2} title="Mint an API key">
+          In the Developer console, create a scoped API key (<Code>cc_...</Code>). It identifies
+          your account to the hosted server; the Managed Session still bounds every spend on-chain.
+        </Step>
+        <Step n={3} title="Add the remote server and go">
+          Paste the block below into your MCP client (any client that supports a remote / HTTP MCP
+          server with a header), then ask it, for example,{' '}
+          <B>&quot;What is my vault balance?&quot;</B>
+        </Step>
+      </Steps>
+      <CodeBlock code={MCP_HOSTED} title="hosted (connect by URL)" />
+      <Callout kind="note" title="Which clients work by URL?">
+        Clients that take a remote MCP URL plus a header work directly (Cursor, VS Code, and configs
+        that support <Code>type: &quot;http&quot;</Code> with <Code>headers</Code>). Some browser
+        connector UIs expect an OAuth flow instead of a static header; for those, use a local client
+        or the <Code>npx</Code> setup below. The hosted endpoint is multi-tenant: every user
+        connects to the same URL with their own key.
+      </Callout>
+
+      <H2 id="setup">Run it locally (npx), step by step</H2>
       <P>
         Two minutes: get what your lane needs from the app, add one config block, restart. For the
         fastest, most reliable start, install the package once and point your client at the
@@ -1304,8 +1371,12 @@ function Mcp() {
       <H3>Public, server (Managed Session)</H3>
       <P>
         Set <Code>CLEVERCON_PUBLIC_MODE=server</Code> and <Code>CLEVERCON_API_KEY</Code>; the
-        platform signs within the on-chain scope you set in the app.
+        platform signs within the on-chain scope of the Managed Session you set in the app. This is
+        the same lane as the hosted server above, just run locally via <Code>npx</Code>. A hire in
+        this lane needs no policy: it settles under the Managed Session&apos;s bound rule, exactly
+        like <Code>session_pay</Code>.
       </P>
+      <CodeBlock code={MCP_SERVER} title="public server (Managed Session)" />
 
       <H2 id="tools">Tools</H2>
       <Table
@@ -1327,6 +1398,12 @@ function Mcp() {
             'Spend, public',
             <>
               <Code>session_pay</Code>, <Code>session_scope</Code>
+            </>,
+          ],
+          [
+            'External x402',
+            <>
+              <Code>pay_x402</Code> (pay a metered bazaar service from your session buffer)
             </>,
           ],
           [

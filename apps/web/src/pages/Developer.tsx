@@ -119,6 +119,27 @@ function when(v: string | null): string {
 // it needlessly is a common source of confusion.
 const DEFAULT_MCP_API_URL = 'https://cleverconapi-production.up.railway.app';
 
+// The hosted (remote) MCP endpoint: connect by URL with an API key, no install. Runs the
+// public SERVER lane (your Managed Session). Swap this if you map a custom domain.
+const HOSTED_MCP_URL = 'https://mcp-production-3b6f512a.up.railway.app/mcp';
+
+/** Ready-to-paste config for the HOSTED server: connect by URL, no install (server lane). */
+function mcpHostedConfig(apiKey: string): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        clevercon: {
+          type: 'http',
+          url: HOSTED_MCP_URL,
+          headers: { Authorization: `Bearer ${apiKey}` },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
 /** The ready-to-paste MCP client config that points an agent at this rail. */
 function mcpServerConfig(apiUrl: string, apiKey: string): string {
   const base = (apiUrl || '').replace(/\/+$/, '');
@@ -191,13 +212,14 @@ function SecretReveal({ created }: { created: CreatedApiKey }) {
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <div className="mt-3">
+      <div className="mt-3 space-y-2">
         <div className="text-xs text-slate-300">
-          Connect your agent: paste this into your MCP client config, then restart it.
+          Connect with no install: enable a Managed Session on the Vault tab, then paste this remote
+          server into your MCP client (Cursor, VS Code, or any client that takes a URL + header).
         </div>
-        <div className="mt-1">
-          <CopyBlock text={mcpServerConfig(config.apiUrl, created.key)} label="MCP config" />
-        </div>
+        <CopyBlock text={mcpHostedConfig(created.key)} label="hosted MCP config" />
+        <div className="text-xs text-slate-500">Prefer to run it locally? Use the npx config:</div>
+        <CopyBlock text={mcpServerConfig(config.apiUrl, created.key)} label="local MCP config" />
       </div>
     </div>
   );
@@ -395,6 +417,7 @@ const DOC_LINKS = [
  * lives in the docs, which this card links to rather than duplicating.
  */
 function ConnectAgent() {
+  const hostedCfg = mcpHostedConfig('cc_yourprefix.yoursecret');
   const cfg = mcpServerConfig(config.apiUrl, 'cc_yourprefix.yoursecret');
   return (
     <div className="rounded-2xl bg-white/[0.04] p-6">
@@ -412,22 +435,45 @@ function ConnectAgent() {
         </div>
       </div>
 
-      <ol className="mt-4 list-decimal space-y-1 pl-5 text-sm text-slate-300">
-        <li>Create an API key above and copy it into CLEVERCON_API_KEY.</li>
-        <li>
-          Paste this into your MCP client config (Claude Desktop: Settings, Developer, Edit Config).
-        </li>
-        <li>Restart the client. The clevercon tools appear and spend on the rail.</li>
-      </ol>
-      <div className="mt-3">
-        <CopyBlock text={cfg} label="MCP config" />
+      <div className="mt-4 space-y-5">
+        <div>
+          <div className="text-sm font-medium text-slate-200">Option A — no install (hosted)</div>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-slate-300">
+            <li>
+              Enable a Managed Session on the Vault tab (bound to a rule), and create a key above.
+            </li>
+            <li>
+              Paste this remote server into your client (Cursor, VS Code, or any that takes a URL +
+              header).
+            </li>
+            <li>
+              Ask it &quot;What is my vault balance?&quot; It spends within your Managed Session.
+            </li>
+          </ol>
+          <div className="mt-2">
+            <CopyBlock text={hostedCfg} label="hosted MCP config" />
+          </div>
+        </div>
+        <div>
+          <div className="text-sm font-medium text-slate-200">Option B — run it locally (npx)</div>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-slate-300">
+            <li>Create a key above and copy it into CLEVERCON_API_KEY.</li>
+            <li>
+              Paste this into your MCP client config (Claude Desktop: Settings, Developer, Edit
+              Config), then restart.
+            </li>
+          </ol>
+          <div className="mt-2">
+            <CopyBlock text={cfg} label="local MCP config" />
+          </div>
+          <p className="mt-2 text-[12.5px] text-slate-500">
+            Locally, this key covers discover / hire / read. To spend, add{' '}
+            <code>CLEVERCON_PUBLIC_MODE=server</code> (Managed Session), a session secret (public
+            local), or <code>CLEVERCON_POLICY_KEY</code> (private). A spend with no rule is refused,
+            never run under a throwaway. You never set an API URL; it defaults to the live API.
+          </p>
+        </div>
       </div>
-      <p className="mt-2 text-[12.5px] text-slate-500">
-        This key lets the agent discover, hire, and read. To actually spend it also needs a rule,
-        add your private rule key (CLEVERCON_POLICY_KEY) or a public session per the lanes below. A
-        spend with no rule configured is refused, never run under a throwaway. You never set an API
-        URL; it defaults to the live API.
-      </p>
 
       <div className="mt-5 border-t border-white/[0.06] pt-4">
         <div className="text-sm font-medium text-slate-200">Full setup and reference</div>
